@@ -1,0 +1,657 @@
+package com.example.ui.components
+
+import android.graphics.Bitmap
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Analytics
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.rounded.Analytics
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Lightbulb
+import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.SmartToy
+import androidx.compose.material.icons.rounded.Tag
+import androidx.compose.material.icons.rounded.ChatBubble
+import androidx.compose.material.icons.rounded.Forum
+import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.PhotoCamera
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.R
+import com.example.data.model.AppMeta
+import com.example.data.model.NavTab
+import com.example.domain.RoastAlert
+import com.example.ui.theme.AccentBlue
+import com.example.ui.theme.AccentTeal
+import com.example.ui.theme.LocalReducedMotion
+import com.example.ui.theme.RewindTheme
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/** Ambient mesh background giving Samsung One UI cards gentle translucent depth. */
+@Composable
+fun RewindMeshBackground(
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    val c = RewindTheme.colors
+    val bg = MaterialTheme.colorScheme.background
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(bg)
+            .drawBehind {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(c.meshTopLeft, Color.Transparent),
+                        center = Offset(size.width * 0.1f, size.height * 0.02f),
+                        radius = size.width * 0.9f
+                    ),
+                    radius = size.width * 0.9f,
+                    center = Offset(size.width * 0.1f, size.height * 0.02f)
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(c.meshTopRight, Color.Transparent),
+                        center = Offset(size.width * 0.94f, size.height * 0.10f),
+                        radius = size.width * 0.8f
+                    ),
+                    radius = size.width * 0.8f,
+                    center = Offset(size.width * 0.94f, size.height * 0.10f)
+                )
+            }
+    ) {
+        content()
+    }
+}
+
+/** One UI continuous squircle frosted-glass card with subtle hairline border and press feel. */
+@Composable
+fun OneUiCard(
+    modifier: Modifier = Modifier,
+    cornerRadius: Dp = 26.dp,
+    containerColor: Color = RewindTheme.colors.surfaceGlass,
+    onClick: (() -> Unit)? = null,
+    padding: Dp = 16.dp,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val c = RewindTheme.colors
+    val shape = RoundedCornerShape(cornerRadius)
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && onClick != null) 0.972f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        label = "cardScale"
+    )
+    val haptics = LocalHapticFeedback.current
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .shadow(
+                elevation = if (c.isDark) 8.dp else 4.dp,
+                shape = shape,
+                ambientColor = Color.Black.copy(alpha = if (c.isDark) 0.35f else 0.06f),
+                spotColor = Color.Black.copy(alpha = if (c.isDark) 0.35f else 0.08f)
+            )
+            .clip(shape)
+            .background(containerColor)
+            .border(1.dp, c.border, shape)
+            .then(
+                if (onClick != null) {
+                    Modifier.clickable(
+                        interactionSource = interactionSource,
+                        indication = androidx.compose.material3.ripple(),
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onClick()
+                        }
+                    )
+                } else Modifier
+            )
+            .padding(padding),
+        content = content
+    )
+}
+
+/** Staggered card entrance animation tuned for 90Hz/120Hz fluidity. */
+@Composable
+fun StaggeredEntrance(
+    index: Int,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    val reduced = LocalReducedMotion.current
+    var visible by remember { mutableStateOf(reduced) }
+    LaunchedEffect(Unit) {
+        if (!reduced) {
+            delay((index.coerceAtMost(8) * 36L))
+            visible = true
+        }
+    }
+    val alpha by animateFloatAsState(
+        targetValue = if (visible) 1f else 0f,
+        animationSpec = tween(durationMillis = if (reduced) 0 else 290, easing = FastOutSlowInEasing),
+        label = "staggerAlpha"
+    )
+    val translationY by animateFloatAsState(
+        targetValue = if (visible) 0f else 28f,
+        animationSpec = spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow),
+        label = "staggerY"
+    )
+    Box(
+        modifier = modifier.graphicsLayer {
+            this.alpha = alpha
+            this.translationY = translationY
+        }
+    ) {
+        content()
+    }
+}
+
+/** Top App Bar: Top-left REWIND mark acts as 360° counter-clockwise Sync button; top-right shows Demo badge ONLY when Demo active. */
+@Composable
+fun RewindTopBar(
+    isDemoMode: Boolean,
+    onSyncClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val c = RewindTheme.colors
+    val rotation = remember { Animatable(0f) }
+    val scale = remember { Animatable(1f) }
+    val scope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
+    val syncCd = stringResource(R.string.cd_sync_button)
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("sync_brand_button")
+                    .semantics { contentDescription = syncCd }
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = androidx.compose.material3.ripple(bounded = false, radius = 26.dp),
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            scope.launch {
+                                launch {
+                                    scale.animateTo(0.90f, tween(110))
+                                    scale.animateTo(1f, spring(dampingRatio = 0.5f, stiffness = 420f))
+                                }
+                                rotation.snapTo(0f)
+                                rotation.animateTo(
+                                    targetValue = -360f,
+                                    animationSpec = tween(durationMillis = 620, easing = FastOutSlowInEasing)
+                                )
+                            }
+                            onSyncClick()
+                        }
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .graphicsLayer {
+                            scaleX = scale.value
+                            scaleY = scale.value
+                        }
+                        .shadow(6.dp, RoundedCornerShape(12.dp), ambientColor = AccentTeal.copy(alpha = 0.3f))
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Brush.linearGradient(listOf(AccentTeal, AccentBlue))),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier
+                            .size(21.dp)
+                            .graphicsLayer {
+                                rotationZ = rotation.value
+                            }
+                    )
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+            Column {
+                Text(
+                    text = "REWIND",
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 19.sp,
+                        letterSpacing = (-0.4).sp
+                    ),
+                    color = c.textPrimary
+                )
+                Text(
+                    text = stringResource(R.string.brand_subtitle),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                    color = c.textSecondary
+                )
+            }
+        }
+
+        if (isDemoMode) {
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(c.accentSoft)
+                    .border(1.dp, c.accentTeal.copy(alpha = 0.25f), CircleShape)
+                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                    .testTag("demo_mode_badge")
+            ) {
+                Text(
+                    text = stringResource(R.string.demo_badge),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.Bold),
+                    color = c.accentTeal
+                )
+            }
+        }
+    }
+}
+
+/** Light frosted-glass Samsung One UI floating bottom navigation capsule: 4 icon-only tabs, NO labels, NO Wrapped tab. */
+@Composable
+fun FloatingGlassNavCapsule(
+    activeTab: NavTab,
+    onSelectTab: (NavTab) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val c = RewindTheme.colors
+    val tabs = remember { NavTab.entries }
+    val activeIdx = tabs.indexOf(activeTab).coerceAtLeast(0)
+    val haptics = LocalHapticFeedback.current
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(bottom = 14.dp, start = 20.dp, end = 20.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .width(312.dp)
+                .height(62.dp)
+                .shadow(
+                    elevation = if (c.isDark) 18.dp else 10.dp,
+                    shape = CircleShape,
+                    ambientColor = Color.Black.copy(alpha = if (c.isDark) 0.45f else 0.12f),
+                    spotColor = Color.Black.copy(alpha = if (c.isDark) 0.45f else 0.14f)
+                )
+                .clip(CircleShape)
+                .background(c.navGlass)
+                .border(1.dp, c.navBorder, CircleShape)
+                .padding(5.dp)
+        ) {
+            val slotWidth = maxWidth / tabs.size
+            val pillOffset by animateDpAsState(
+                targetValue = slotWidth * activeIdx,
+                animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
+                label = "navPillOffset"
+            )
+
+            // Gliding active pill indicator
+            Box(
+                modifier = Modifier
+                    .offset(x = pillOffset)
+                    .width(slotWidth)
+                    .fillMaxHeight()
+                    .clip(CircleShape)
+                    .background(c.navPill)
+            )
+
+            Row(modifier = Modifier.fillMaxSize()) {
+                tabs.forEach { tab ->
+                    val selected = tab == activeTab
+                    val iconScale by animateFloatAsState(
+                        targetValue = if (selected) 1.08f else 0.96f,
+                        animationSpec = spring(dampingRatio = 0.6f, stiffness = 460f),
+                        label = "navIconScale"
+                    )
+                    val icon = when (tab) {
+                        NavTab.HOME -> if (selected) Icons.Rounded.Home else Icons.Outlined.Home
+                        NavTab.ANALYTICS -> if (selected) Icons.Rounded.Analytics else Icons.Outlined.Analytics
+                        NavTab.APPS -> if (selected) Icons.Rounded.GridView else Icons.Outlined.GridView
+                        NavTab.SETTINGS -> if (selected) Icons.Rounded.Settings else Icons.Outlined.Settings
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(CircleShape)
+                            .testTag("nav_tab_${tab.name.lowercase()}")
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = {
+                                    if (!selected) {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onSelectTab(tab)
+                                    }
+                                }
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = tab.label,
+                            tint = if (selected) c.accentTeal else c.textSecondary,
+                            modifier = Modifier
+                                .size(24.dp)
+                                .graphicsLayer {
+                                    scaleX = iconScale
+                                    scaleY = iconScale
+                                }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Displays real Android app icon if loaded, otherwise a crisp stylized monogram/vector tile. */
+@Composable
+fun AppBadgeIcon(
+    app: AppMeta,
+    iconBitmap: Bitmap?,
+    size: Dp = 40.dp,
+    modifier: Modifier = Modifier
+) {
+    val shape = RoundedCornerShape(size * 0.31f)
+    if (iconBitmap != null) {
+        Image(
+            bitmap = iconBitmap.asImageBitmap(),
+            contentDescription = "${app.appName} icon",
+            contentScale = ContentScale.Crop,
+            modifier = modifier
+                .size(size)
+                .clip(shape)
+        )
+    } else {
+        val bgColor = Color(app.colorHex)
+        val icon = when (app.iconKey) {
+            "youtube" -> Icons.Rounded.PlayArrow
+            "instagram" -> Icons.Rounded.PhotoCamera
+            "netflix" -> Icons.Rounded.Movie
+            "twitter" -> Icons.Rounded.Tag
+            "reddit" -> Icons.Rounded.Forum
+            "chrome" -> Icons.Rounded.Public
+            "google" -> Icons.Rounded.Search
+            "spotify" -> Icons.Rounded.MusicNote
+            "whatsapp" -> Icons.Rounded.ChatBubble
+            "chatgpt" -> Icons.Rounded.SmartToy
+            "kindle" -> Icons.Rounded.MenuBook
+            "keep" -> Icons.Rounded.Lightbulb
+            else -> null
+        }
+        Box(
+            modifier = modifier
+                .size(size)
+                .clip(shape)
+                .background(bgColor),
+            contentAlignment = Alignment.Center
+        ) {
+            if (icon != null) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = "${app.appName} icon",
+                    tint = Color.White,
+                    modifier = Modifier.size(size * 0.52f)
+                )
+            } else {
+                Text(
+                    text = app.appName.take(1).uppercase(),
+                    color = Color.White,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = (size.value * 0.42f).sp
+                )
+            }
+        }
+    }
+}
+
+/** Escalating 3-tier Roast Banner with pulsing dot on Tier 3 critical alerts. */
+@Composable
+fun RoastBannerCard(
+    roast: RoastAlert,
+    onRefreshRoast: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val c = RewindTheme.colors
+    val (bg, border, accent) = when (roast.tier) {
+        3 -> Triple(c.wastedBg, c.wasted.copy(alpha = 0.38f), c.wasted)
+        2 -> Triple(c.harshBg, c.harsh.copy(alpha = 0.34f), c.harsh)
+        else -> Triple(c.warningBg, c.warning.copy(alpha = 0.30f), c.warning)
+    }
+
+    val infinite = rememberInfiniteTransition(label = "roastPulse")
+    val pulseAlpha by infinite.animateFloat(
+        initialValue = 1f,
+        targetValue = 0.35f,
+        animationSpec = infiniteRepeatable(tween(750), RepeatMode.Reverse),
+        label = "pulseAlpha"
+    )
+    val shape = RoundedCornerShape(22.dp)
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(bg)
+            .border(1.dp, border, shape)
+            .padding(horizontal = 14.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(c.textPrimary.copy(alpha = 0.06f))
+                    .padding(horizontal = 8.dp, vertical = 3.dp)
+            ) {
+                if (roast.tier == 3) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .graphicsLayer { alpha = pulseAlpha }
+                            .clip(CircleShape)
+                            .background(c.wasted)
+                    )
+                    Spacer(Modifier.width(5.dp))
+                }
+                Text(
+                    text = "${roast.badgeTitle.uppercase()} · ${roast.appName.uppercase()}",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 0.5.sp
+                    ),
+                    color = accent,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Spacer(Modifier.height(7.dp))
+            AnimatedContent(
+                targetState = roast.message,
+                transitionSpec = {
+                    (fadeIn(tween(220)) + slideInVertically { it / 5 }) togetherWith fadeOut(tween(140))
+                },
+                label = "roastText"
+            ) { msg ->
+                Text(
+                    text = msg,
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        lineHeight = 19.sp
+                    ),
+                    color = c.textPrimary
+                )
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "Pace: ~${roast.annualDaysProjected} full days burned per year",
+                style = MaterialTheme.typography.labelSmall,
+                color = c.textSecondary
+            )
+        }
+
+        Surface(
+            onClick = onRefreshRoast,
+            shape = CircleShape,
+            color = c.surfaceGlass,
+            modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .testTag("refresh_roast_button")
+        ) {
+            Box(
+                modifier = Modifier.padding(10.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Refresh,
+                    contentDescription = "Next roast",
+                    tint = c.textPrimary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+    }
+}
+
+/** One UI Pill Filter Chip with >= 48.dp touch target. */
+@Composable
+fun OneUiFilterChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    testTag: String = ""
+) {
+    val c = RewindTheme.colors
+    val haptics = LocalHapticFeedback.current
+    Box(
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .then(if (testTag.isNotBlank()) Modifier.testTag(testTag) else Modifier)
+            .clip(CircleShape)
+            .then(
+                if (selected) Modifier.background(Brush.linearGradient(listOf(c.accentTeal, c.accentBlue)))
+                else Modifier
+                    .background(c.surfaceMuted)
+                    .border(1.dp, c.border, CircleShape)
+            )
+            .clickable {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onClick()
+            }
+            .padding(horizontal = 14.dp, vertical = 9.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
+            color = if (selected) Color.White else c.textSecondary,
+            maxLines = 1
+        )
+    }
+}

@@ -1,0 +1,22 @@
+<resources>
+    <string name="app_name">REWIND</string>
+    <string name="brand_subtitle">Smart Screen Time</string>
+    <string name="demo_badge">Demo</string>
+    <string name="synced_just_now">Synced just now</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_analytics">Analytics</string>
+    <string name="nav_apps">Apps</string>
+    <string name="nav_settings">Settings</string>
+    <string name="cd_sync_button">Sync usage data</string>
+    <string name="cd_close">Close</string>
+    <string name="cd_pause">Pause story</string>
+    <string name="cd_resume">Resume story</string>
+    <string name="cd_share">Share summary card</string>
+    <string name="cd_zoom_in">Zoom in</string>
+    <string name="cd_zoom_out">Zoom out</string>
+    <string name="cd_app_icon">App icon</string>
+    <string name="capsule_notification_channel">Floating Capsule Timer</string>
+    <string name="capsule_notification_title">REWIND Capsule Active</string>
+    <string name="capsule_notification_text">Tracking pinned app screen time</string>
+    <string name="fgs_special_use_subtype">Floating screen time accountability capsule overlay displaying live timer for user-pinned apps</string>
+</resources>

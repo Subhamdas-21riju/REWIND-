@@ -1,0 +1,455 @@
+package com.example.ui.screens
+
+import android.graphics.Bitmap
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.QueryStats
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.data.model.AppCategory
+import com.example.domain.DurationFormatter
+import com.example.ui.RewindUiState
+import com.example.ui.components.AppBadgeIcon
+import com.example.ui.components.HourlyTimelineChart
+import com.example.ui.components.OneUiCard
+import com.example.ui.components.RoastBannerCard
+import com.example.ui.components.ScreenTimeDonutChart
+import com.example.ui.components.StaggeredEntrance
+import com.example.ui.theme.RewindTheme
+import com.example.util.DateUtil
+import com.example.util.PermissionHelper
+
+@Composable
+fun HomeScreen(
+    state: RewindUiState,
+    loadIcon: (String) -> Bitmap?,
+    onRefreshRoast: () -> Unit,
+    onOpenAppDetail: (String) -> Unit,
+    onManageApps: () -> Unit,
+    onEnableDemo: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val c = RewindTheme.colors
+    val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
+    val today = state.todayAggregate
+
+    var selectedSlice by remember { mutableStateOf<AppCategory?>(null) }
+    var selectedHour by remember { mutableIntStateOf(DateUtil.currentHour()) }
+
+    val animUnlocks by animateIntAsState(
+        targetValue = today.unlocks,
+        animationSpec = tween(480),
+        label = "animUnlocks"
+    )
+
+    val dailyCap = state.preferences.dailyWastedLimitMinutes.coerceAtLeast(1)
+    val remaining = dailyCap - today.wastedMinutes
+    val progressTarget = (today.wastedMinutes.toFloat() / dailyCap.toFloat()).coerceIn(0f, 1f)
+    val progressAnim by animateFloatAsState(
+        targetValue = progressTarget,
+        animationSpec = spring(dampingRatio = 0.85f),
+        label = "limitProg"
+    )
+    val limitColor by animateColorAsState(
+        targetValue = when {
+            remaining < 0 -> c.wasted
+            progressTarget >= 0.85f -> c.harsh
+            progressTarget >= 0.60f -> c.warning
+            else -> c.productive
+        },
+        label = "limitColor"
+    )
+
+    val appsByPkg = remember(state.apps) { state.apps.associateBy { it.packageName } }
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        // Permission prompt card if live mode & Usage Access missing
+        if (!state.preferences.demoModeEnabled && !state.permissions.usageAccessGranted) {
+            StaggeredEntrance(0) {
+                OneUiCard(containerColor = c.accentSoft) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Icon(Icons.Rounded.QueryStats, contentDescription = null, tint = c.accentTeal)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Grant Usage Access", style = MaterialTheme.typography.titleSmall, color = c.textPrimary)
+                            Text("Enable Android Usage Access to see real screen time.", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = { PermissionHelper.launchSafely(context, PermissionHelper.usageAccessSettingsIntent(context)) },
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(containerColor = c.accentTeal),
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Open Settings", color = Color.White, style = MaterialTheme.typography.labelLarge) }
+                        Button(
+                            onClick = onEnableDemo,
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(containerColor = c.surfaceGlass),
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Use Demo", color = c.textPrimary, style = MaterialTheme.typography.labelLarge) }
+                    }
+                }
+            }
+        }
+
+        // TODAY'S SCREEN TIME HERO CARD (Two-column: clean left rows, right interactive Donut Chart)
+        StaggeredEntrance(1) {
+            OneUiCard(modifier = Modifier.testTag("home_today_card")) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text(
+                            text = "TODAY'S SCREEN TIME",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = c.textSecondary
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = "Total screen time ≠ wasted time",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = c.textTertiary
+                        )
+                    }
+                    Text(
+                        text = "${today.wastedPercent}% wasted",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = if (today.wastedPercent >= 50) c.wasted else c.textSecondary
+                    )
+                }
+
+                Spacer(Modifier.height(14.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    // Left Side: Clean rows directly on card surface (NO extra grey/colored tiles behind rows)
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        CleanLegendRow(
+                            label = "Productive",
+                            percent = today.productivePercent,
+                            durationText = DurationFormatter.formatMinutes(today.productiveMinutes),
+                            dotColor = c.productive,
+                            valueColor = c.textPrimary,
+                            isDimmed = selectedSlice != null && selectedSlice != AppCategory.PRODUCTIVE,
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                selectedSlice = if (selectedSlice == AppCategory.PRODUCTIVE) null else AppCategory.PRODUCTIVE
+                            }
+                        )
+                        CleanLegendRow(
+                            label = "Normal",
+                            percent = today.neutralPercent,
+                            durationText = DurationFormatter.formatMinutes(today.neutralMinutes),
+                            dotColor = c.neutral,
+                            valueColor = c.textPrimary,
+                            isDimmed = selectedSlice != null && selectedSlice != AppCategory.NEUTRAL,
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                selectedSlice = if (selectedSlice == AppCategory.NEUTRAL) null else AppCategory.NEUTRAL
+                            }
+                        )
+                        CleanLegendRow(
+                            label = "Wasted",
+                            percent = today.wastedPercent,
+                            durationText = DurationFormatter.formatMinutes(today.wastedMinutes),
+                            dotColor = c.wasted,
+                            valueColor = c.wasted,
+                            isDimmed = selectedSlice != null && selectedSlice != AppCategory.WASTED,
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                selectedSlice = if (selectedSlice == AppCategory.WASTED) null else AppCategory.WASTED
+                            }
+                        )
+                    }
+
+                    // Right Side: Interactive Donut Chart
+                    ScreenTimeDonutChart(
+                        productiveMinutes = today.productiveMinutes,
+                        neutralMinutes = today.neutralMinutes,
+                        wastedMinutes = today.wastedMinutes,
+                        selectedCategory = selectedSlice,
+                        onSelectCategory = { selectedSlice = it },
+                        chartSize = 148.dp
+                    )
+                }
+            }
+        }
+
+        // Daily Accountability KPI Pair (Unlocks & Daily Wasted Limit)
+        StaggeredEntrance(2) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OneUiCard(
+                    modifier = Modifier.weight(1f),
+                    cornerRadius = 22.dp,
+                    padding = 14.dp
+                ) {
+                    Text("PHONE UNLOCKS", style = MaterialTheme.typography.labelMedium.copy(fontSize = 10.sp), color = c.textSecondary)
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "%,d".format(animUnlocks),
+                        style = MaterialTheme.typography.headlineLarge.copy(
+                            fontSize = 26.sp,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = c.textPrimary
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text("Today's wakeups", style = MaterialTheme.typography.labelSmall, color = c.textTertiary)
+                }
+
+                OneUiCard(
+                    modifier = Modifier.weight(1f),
+                    cornerRadius = 22.dp,
+                    padding = 14.dp
+                ) {
+                    Text("WASTED LIMIT", style = MaterialTheme.typography.labelMedium.copy(fontSize = 10.sp), color = c.textSecondary)
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = if (remaining < 0) "+${DurationFormatter.formatMinutes(-remaining)}" else DurationFormatter.formatMinutes(remaining),
+                        style = MaterialTheme.typography.headlineLarge.copy(
+                            fontSize = 22.sp,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = if (remaining < 0) c.wasted else c.textPrimary,
+                        maxLines = 1
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = "${if (remaining < 0) "Over limit" else "Remaining"} · Cap ${DurationFormatter.formatMinutes(dailyCap)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = c.textTertiary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(7.dp)
+                            .clip(CircleShape)
+                            .background(c.surfaceMuted)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(progressAnim)
+                                .fillMaxHeight()
+                                .clip(CircleShape)
+                                .background(limitColor)
+                        )
+                    }
+                }
+            }
+        }
+
+        // Contextual Brutal Roast Banner
+        state.roastAlert?.let { roast ->
+            StaggeredEntrance(3) {
+                RoastBannerCard(
+                    roast = roast,
+                    onRefreshRoast = onRefreshRoast
+                )
+            }
+        }
+
+        // 24-Hour Usage Timeline
+        StaggeredEntrance(4) {
+            OneUiCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text("24-Hour Timeline", style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
+                        Text("Today's active, inactive & peak hours", style = MaterialTheme.typography.labelSmall, color = c.textSecondary)
+                    }
+                    Text("Tap a bar", style = MaterialTheme.typography.labelSmall, color = c.textTertiary)
+                }
+                Spacer(Modifier.height(12.dp))
+                HourlyTimelineChart(
+                    buckets = state.todayHourly,
+                    categoryForPackage = { pkg -> appsByPkg[pkg]?.category ?: AppCategory.NEUTRAL },
+                    appNameForPackage = { pkg -> appsByPkg[pkg]?.appName ?: "App" },
+                    selectedHour = selectedHour,
+                    onSelectHour = { selectedHour = it }
+                )
+            }
+        }
+
+        // Top Apps Today
+        StaggeredEntrance(5) {
+            OneUiCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Top Apps Today", style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
+                    Text(
+                        text = "Manage →",
+                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
+                        color = c.accentTeal,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable(onClick = onManageApps)
+                            .padding(horizontal = 8.dp, vertical = 6.dp)
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+
+                val topEntries = today.appEntries.filter { it.minutes > 0 }.take(5)
+                if (topEntries.isEmpty()) {
+                    Text(
+                        text = "No app activity recorded for today yet.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.textSecondary,
+                        modifier = Modifier.padding(vertical = 14.dp)
+                    )
+                } else {
+                    topEntries.forEachIndexed { idx, entry ->
+                        val iconBmp = remember(entry.app.packageName, state.preferences.demoModeEnabled) {
+                            if (state.preferences.demoModeEnabled) null else loadIcon(entry.app.packageName)
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable { onOpenAppDetail(entry.app.packageName) }
+                                .padding(vertical = 10.dp, horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            AppBadgeIcon(app = entry.app, iconBitmap = iconBmp, size = 40.dp)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = entry.app.appName,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = c.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${entry.app.category.label} · ${entry.opens} opens",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = c.textSecondary
+                                )
+                            }
+                            Text(
+                                text = DurationFormatter.formatMinutes(entry.minutes),
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = if (entry.app.category == AppCategory.WASTED) c.wasted else c.textPrimary
+                            )
+                        }
+                        if (idx < topEntries.lastIndex) {
+                            HorizontalDivider(color = c.border)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CleanLegendRow(
+    label: String,
+    percent: Int,
+    durationText: String,
+    dotColor: Color,
+    valueColor: Color,
+    isDimmed: Boolean,
+    onClick: () -> Unit
+) {
+    val alpha = if (isDimmed) 0.42f else 1f
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(dotColor.copy(alpha = alpha))
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = "$label · $percent%",
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
+                color = RewindTheme.colors.textSecondary.copy(alpha = alpha)
+            )
+        }
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = durationText,
+            style = MaterialTheme.typography.titleSmall.copy(
+                fontSize = 15.sp,
+                fontWeight = FontWeight.ExtraBold,
+                fontFeatureSettings = "tnum"
+            ),
+            color = valueColor.copy(alpha = alpha),
+            maxLines = 1
+        )
+    }
+}

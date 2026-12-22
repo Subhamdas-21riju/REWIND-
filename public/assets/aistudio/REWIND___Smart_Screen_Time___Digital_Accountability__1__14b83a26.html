@@ -1,0 +1,4250 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>REWIND — Smart Screen Time & Digital Accountability</title>
+  <style>
+    /* =========================================================
+       DESIGN SYSTEM — Samsung One UI Inspired, Minimal Frosted
+       Zero external fonts or CDN dependencies.
+       ========================================================= */
+    :root {
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, "Helvetica Neue", Arial, sans-serif;
+
+      /* Brand & Semantic Palette */
+      --accent-teal: #009688;
+      --accent-blue: #1976d2;
+      --accent-grad: linear-gradient(135deg, #009688 0%, #1976d2 100%);
+      --accent-soft: rgba(0, 150, 136, 0.12);
+
+      --ok: #2e7d5b;
+      --ok-bg: rgba(46, 125, 91, 0.12);
+      --warn: #b5891b;
+      --warn-bg: rgba(181, 137, 27, 0.14);
+      --orange: #c96f28;
+      --orange-bg: rgba(201, 111, 40, 0.14);
+      --danger: #c04646;
+      --danger-bg: rgba(192, 70, 70, 0.13);
+      --neutral-bar: #6b7b93;
+      --prod-bar: #2e7d5b;
+      --wasted-bar: #c04646;
+
+      /* Radii */
+      --r-xs: 10px;
+      --r-sm: 14px;
+      --r-md: 20px;
+      --r-lg: 26px;
+      --r-pill: 999px;
+
+      /* Motion */
+      --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+      --ease-spring: cubic-bezier(0.34, 1.28, 0.64, 1);
+      --t-fast: 180ms;
+      --t-med: 280ms;
+      --t-slow: 420ms;
+
+      /* Layout */
+      --max-w: 520px;
+      --nav-h: 62px;
+      --nav-bottom: max(12px, env(safe-area-inset-bottom));
+    }
+
+    /* Light Theme (Soft off-white stone) */
+    html[data-theme="light"] {
+      --bg: #f3f4f6;
+      --bg-mesh: radial-gradient(90% 55% at 10% 0%, rgba(0, 150, 136, 0.08), transparent 60%),
+                 radial-gradient(80% 50% at 95% 8%, rgba(25, 118, 210, 0.07), transparent 58%);
+      --surface: rgba(255, 255, 255, 0.88);
+      --surface-solid: #ffffff;
+      --surface-muted: #ebedf0;
+      --surface-hover: #e5e8ec;
+      --text: #14171c;
+      --text-2: #5d6673;
+      --text-3: #838d9a;
+      --border: rgba(20, 23, 28, 0.08);
+      --border-strong: rgba(20, 23, 28, 0.14);
+      --shadow-card: 0 4px 18px rgba(15, 23, 42, 0.045);
+      --shadow-pop: 0 14px 36px rgba(15, 23, 42, 0.12);
+      --nav-glass: rgba(255, 255, 255, 0.72);
+      --nav-border: rgba(20, 23, 28, 0.09);
+      --nav-pill: rgba(20, 23, 28, 0.075);
+      --capsule-glass: rgba(255, 255, 255, 0.82);
+    }
+
+    /* Dark Theme (OLED Charcoal) */
+    html[data-theme="dark"] {
+      --bg: #0c0d10;
+      --bg-mesh: radial-gradient(90% 55% at 10% 0%, rgba(0, 150, 136, 0.12), transparent 60%),
+                 radial-gradient(80% 50% at 95% 8%, rgba(25, 118, 210, 0.11), transparent 58%);
+      --surface: rgba(23, 25, 30, 0.88);
+      --surface-solid: #17191e;
+      --surface-muted: #22252c;
+      --surface-hover: #2a2e37;
+      --text: #f3f5f8;
+      --text-2: #9ba4b2;
+      --text-3: #6f7887;
+      --border: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.14);
+      --shadow-card: 0 6px 22px rgba(0, 0, 0, 0.34);
+      --shadow-pop: 0 18px 44px rgba(0, 0, 0, 0.56);
+      --nav-glass: rgba(28, 31, 38, 0.72);
+      --nav-border: rgba(255, 255, 255, 0.10);
+      --nav-pill: rgba(255, 255, 255, 0.11);
+      --capsule-glass: rgba(28, 31, 38, 0.82);
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100%;
+      font-family: var(--font-sans);
+      background-color: var(--bg);
+      background-image: var(--bg-mesh);
+      background-attachment: fixed;
+      color: var(--text);
+      -webkit-font-smoothing: antialiased;
+      transition: background-color var(--t-med) var(--ease-out), color var(--t-med) var(--ease-out);
+      overflow-x: hidden;
+    }
+
+    button, input, select {
+      font-family: inherit;
+      color: inherit;
+    }
+
+    button {
+      border: none;
+      background: none;
+      cursor: pointer;
+      padding: 0;
+      transition: transform 140ms var(--ease-out), background-color var(--t-fast) ease, opacity var(--t-fast) ease;
+    }
+
+    button:active {
+      transform: scale(0.965);
+    }
+
+    /* Shell */
+    .app-shell {
+      max-width: var(--max-w);
+      margin: 0 auto;
+      min-height: 100vh;
+      padding: max(12px, env(safe-area-inset-top)) 14px calc(var(--nav-h) + var(--nav-bottom) + 28px);
+      position: relative;
+    }
+
+    /* Header */
+    .app-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 2px 14px;
+      gap: 10px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .brand-mark {
+      width: 34px;
+      height: 34px;
+      border-radius: 11px;
+      background: var(--accent-grad);
+      display: grid;
+      place-items: center;
+      color: #fff;
+      box-shadow: 0 4px 12px rgba(0, 150, 136, 0.28);
+      flex-shrink: 0;
+      cursor: pointer;
+    }
+
+    .brand-mark svg {
+      transform-origin: center;
+    }
+
+    .brand-mark.syncing svg {
+      animation: rewindSpin 650ms var(--ease-out);
+    }
+
+    @keyframes rewindSpin {
+      0% { transform: rotate(0deg) scale(1); }
+      35% { transform: rotate(-160deg) scale(0.92); }
+      100% { transform: rotate(-360deg) scale(1); }
+    }
+
+    .brand-title {
+      font-size: 19px;
+      font-weight: 800;
+      letter-spacing: -0.025em;
+      line-height: 1.1;
+    }
+
+    .brand-sub {
+      font-size: 11px;
+      color: var(--text-2);
+      font-weight: 500;
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .icon-btn {
+      width: 38px;
+      height: 38px;
+      border-radius: var(--r-pill);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      display: grid;
+      place-items: center;
+      color: var(--text);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+    }
+
+    .icon-btn:hover {
+      background: var(--surface-hover);
+    }
+
+    .sim-pill {
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      padding: 5px 9px;
+      border-radius: var(--r-pill);
+      background: var(--accent-soft);
+      color: var(--accent-teal);
+      border: 1px solid rgba(0, 150, 136, 0.22);
+      white-space: nowrap;
+    }
+
+    /* Screens & Animations */
+    .screen {
+      display: none;
+      opacity: 0;
+      transform: translate3d(0, 10px, 0);
+    }
+
+    .screen.active {
+      display: block;
+      animation: screenIn 320ms var(--ease-out) forwards;
+    }
+
+    @keyframes screenIn {
+      from { opacity: 0; transform: translate3d(0, 10px, 0); }
+      to { opacity: 1; transform: translate3d(0, 0, 0); }
+    }
+
+    .stagger > * {
+      opacity: 0;
+      transform: translate3d(0, 12px, 0);
+      animation: cardIn 380ms var(--ease-out) forwards;
+    }
+    .stagger > *:nth-child(1) { animation-delay: 20ms; }
+    .stagger > *:nth-child(2) { animation-delay: 65ms; }
+    .stagger > *:nth-child(3) { animation-delay: 110ms; }
+    .stagger > *:nth-child(4) { animation-delay: 155ms; }
+    .stagger > *:nth-child(5) { animation-delay: 200ms; }
+    .stagger > *:nth-child(6) { animation-delay: 245ms; }
+
+    @keyframes cardIn {
+      from { opacity: 0; transform: translate3d(0, 12px, 0); }
+      to { opacity: 1; transform: translate3d(0, 0, 0); }
+    }
+
+    /* Cards */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--r-lg);
+      padding: 16px;
+      margin-bottom: 12px;
+      box-shadow: var(--shadow-card);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+    }
+
+    .card-tight { padding: 13px 15px; }
+
+    .card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+
+    .eyebrow {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-2);
+    }
+
+    .section-title {
+      font-size: 16px;
+      font-weight: 750;
+      letter-spacing: -0.015em;
+    }
+
+    .muted { color: var(--text-2); font-size: 12.5px; }
+    .tiny { color: var(--text-3); font-size: 11px; }
+
+    /* Segmented Time Filter Bar */
+    .seg-bar {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 4px;
+      padding: 4px;
+      border-radius: var(--r-pill);
+      background: var(--surface-muted);
+      border: 1px solid var(--border);
+      margin-bottom: 12px;
+    }
+
+    .seg-btn {
+      padding: 8px 6px;
+      border-radius: var(--r-pill);
+      font-size: 12.5px;
+      font-weight: 650;
+      color: var(--text-2);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      white-space: nowrap;
+      transition: background-color var(--t-fast) var(--ease-out), color var(--t-fast) ease, box-shadow var(--t-fast) ease;
+    }
+
+    .seg-btn.active {
+      background: var(--surface-solid);
+      color: var(--text);
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+    }
+
+    /* Hero Metric */
+    .hero-metric {
+      font-size: clamp(28px, 8.6vw, 40px);
+      font-weight: 800;
+      letter-spacing: -0.04em;
+      line-height: 1.06;
+      margin: 4px 0 6px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .stacked-bar {
+      height: 12px;
+      width: 100%;
+      border-radius: var(--r-pill);
+      background: var(--surface-muted);
+      overflow: hidden;
+      display: flex;
+      gap: 2px;
+      margin: 12px 0;
+    }
+
+    .stacked-seg {
+      height: 100%;
+      border-radius: var(--r-pill);
+      transform-origin: left center;
+      transition: width 520ms var(--ease-out);
+    }
+
+    .legend-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 7px;
+    }
+
+    .legend-item {
+      background: var(--surface-muted);
+      border-radius: var(--r-sm);
+      padding: 9px 8px;
+      min-width: 0;
+    }
+
+    .legend-label {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-2);
+      margin-bottom: 3px;
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .legend-val {
+      font-size: clamp(11px, 3.2vw, 14px);
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* KPI Row */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    .kpi-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--r-md);
+      padding: 13px 14px;
+      box-shadow: var(--shadow-card);
+      min-width: 0;
+    }
+
+    .kpi-val {
+      font-size: clamp(17px, 4.8vw, 22px);
+      font-weight: 800;
+      letter-spacing: -0.025em;
+      margin: 5px 0 3px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Progress Bar */
+    .progress-track {
+      width: 100%;
+      height: 8px;
+      border-radius: var(--r-pill);
+      background: var(--surface-muted);
+      overflow: hidden;
+      margin-top: 8px;
+    }
+
+    .progress-fill {
+      height: 100%;
+      border-radius: var(--r-pill);
+      transition: width 550ms var(--ease-out), background-color 260ms ease;
+    }
+
+    /* Roast Banner */
+    .roast-card {
+      border-radius: var(--r-md);
+      padding: 13px 14px;
+      margin-bottom: 12px;
+      border: 1px solid transparent;
+      display: flex;
+      gap: 11px;
+      align-items: flex-start;
+    }
+
+    .roast-tier-1 { background: var(--warn-bg); border-color: rgba(181, 137, 27, 0.30); }
+    .roast-tier-2 { background: var(--orange-bg); border-color: rgba(201, 111, 40, 0.34); }
+    .roast-tier-3 { background: var(--danger-bg); border-color: rgba(192, 70, 70, 0.38); }
+
+    .roast-badge {
+      font-size: 10px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      padding: 3px 7px;
+      border-radius: var(--r-pill);
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      margin-bottom: 5px;
+    }
+
+    .pulse-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--danger);
+      animation: pulse 1.3s ease-in-out infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.4; transform: scale(0.75); }
+    }
+
+    /* 24-Hour Timeline */
+    .timeline-bars {
+      display: flex;
+      align-items: flex-end;
+      gap: 3px;
+      height: 92px;
+      padding: 6px 2px 4px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .tl-col {
+      flex: 1;
+      height: 100%;
+      display: flex;
+      align-items: flex-end;
+      cursor: pointer;
+    }
+
+    .tl-bar {
+      width: 100%;
+      border-radius: 4px 4px 2px 2px;
+      min-height: 4px;
+      transform-origin: bottom;
+      animation: barRise 520ms var(--ease-out) both;
+      transition: opacity 150ms ease, transform 150ms ease;
+    }
+
+    .tl-col:hover .tl-bar, .tl-col.selected .tl-bar {
+      opacity: 0.85;
+      transform: scaleY(1.06);
+    }
+
+    @keyframes barRise {
+      from { transform: scaleY(0.08); opacity: 0.35; }
+      to { transform: scaleY(1); opacity: 1; }
+    }
+
+    .tl-axis {
+      display: flex;
+      justify-content: space-between;
+      font-size: 10px;
+      color: var(--text-3);
+      margin-top: 5px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .tl-detail {
+      margin-top: 9px;
+      padding: 8px 10px;
+      border-radius: var(--r-sm);
+      background: var(--surface-muted);
+      font-size: 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+
+    /* App Rows */
+    .app-row {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      padding: 10px 4px;
+      border-bottom: 1px solid var(--border);
+      transition: background-color 140ms ease;
+      border-radius: 10px;
+    }
+
+    .app-row:last-child { border-bottom: none; }
+    .app-row.clickable { cursor: pointer; }
+    .app-row.clickable:hover { background: var(--surface-muted); padding-inline: 8px; margin-inline: -4px; }
+
+    .app-icon {
+      width: 40px;
+      height: 40px;
+      border-radius: 13px;
+      display: grid;
+      place-items: center;
+      color: #fff;
+      flex-shrink: 0;
+    }
+
+    .app-meta { flex: 1; min-width: 0; }
+    .app-name { font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .app-sub { font-size: 11.5px; color: var(--text-2); margin-top: 1px; }
+
+    .app-time {
+      font-size: 13px;
+      font-weight: 750;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      text-align: right;
+    }
+
+    /* Inline 3-way Class Toggle */
+    .cls-seg {
+      display: inline-flex;
+      background: var(--surface-muted);
+      border-radius: var(--r-pill);
+      padding: 2px;
+      gap: 2px;
+      border: 1px solid var(--border);
+    }
+
+    .cls-btn {
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 5px 8px;
+      border-radius: var(--r-pill);
+      color: var(--text-2);
+    }
+
+    .cls-btn.active.productive { background: var(--ok); color: #fff; }
+    .cls-btn.active.neutral { background: var(--neutral-bar); color: #fff; }
+    .cls-btn.active.wasted { background: var(--danger); color: #fff; }
+
+    /* Pills & Chips */
+    .chip-row {
+      display: flex;
+      gap: 6px;
+      overflow-x: auto;
+      padding-bottom: 4px;
+      margin-bottom: 10px;
+      scrollbar-width: none;
+    }
+    .chip-row::-webkit-scrollbar { display: none; }
+
+    .chip {
+      padding: 7px 13px;
+      border-radius: var(--r-pill);
+      font-size: 12px;
+      font-weight: 650;
+      background: var(--surface-muted);
+      color: var(--text-2);
+      border: 1px solid var(--border);
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .chip.active {
+      background: var(--accent-grad);
+      color: #fff;
+      border-color: transparent;
+    }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 10px 14px;
+      border-radius: var(--r-pill);
+      font-size: 13px;
+      font-weight: 700;
+      background: var(--surface-muted);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    .btn:hover { background: var(--surface-hover); }
+    .btn-primary { background: var(--accent-grad); color: #fff; border: none; }
+    .btn-danger { background: var(--danger-bg); color: var(--danger); border-color: rgba(192,70,70,0.28); }
+    .btn-sm { padding: 6px 11px; font-size: 11.5px; }
+
+    /* Search & Inputs */
+    .search-box {
+      width: 100%;
+      padding: 10px 14px 10px 38px;
+      border-radius: var(--r-pill);
+      border: 1px solid var(--border);
+      background: var(--surface);
+      font-size: 13.5px;
+      outline: none;
+      transition: border-color var(--t-fast) ease, box-shadow var(--t-fast) ease;
+    }
+    .search-box:focus {
+      border-color: var(--accent-teal);
+      box-shadow: 0 0 0 3px var(--accent-soft);
+    }
+
+    .input-wrap {
+      position: relative;
+      margin-bottom: 10px;
+    }
+    .input-wrap svg {
+      position: absolute;
+      left: 13px;
+      top: 50%;
+      transform: translateY(-50%);
+      color: var(--text-3);
+      pointer-events: none;
+    }
+
+    input[type="date"] {
+      padding: 9px 11px;
+      border-radius: var(--r-sm);
+      border: 1px solid var(--border-strong);
+      background: var(--surface-solid);
+      font-size: 13px;
+      width: 100%;
+    }
+
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--accent-teal);
+      cursor: pointer;
+    }
+
+    /* Switch Toggle */
+    .switch {
+      width: 44px;
+      height: 25px;
+      border-radius: var(--r-pill);
+      background: var(--surface-muted);
+      border: 1px solid var(--border-strong);
+      position: relative;
+      transition: background-color 200ms ease;
+      flex-shrink: 0;
+    }
+    .switch.on {
+      background: var(--accent-teal);
+      border-color: var(--accent-teal);
+    }
+    .switch::after {
+      content: "";
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 19px;
+      height: 19px;
+      border-radius: 50%;
+      background: #fff;
+      box-shadow: 0 2px 5px rgba(0, 0, 0, 0.18);
+      transition: transform 220ms var(--ease-spring);
+    }
+    .switch.on::after {
+      transform: translate3d(19px, 0, 0);
+    }
+
+    /* =========================================================
+       LIGHT FROSTED-GLASS SAMSUNG ONE UI CAPSULE BOTTOM NAV
+       Clean, airy translucency. No heavy liquid glare/rims.
+       ========================================================= */
+    .bottom-nav {
+      position: fixed;
+      left: 50%;
+      bottom: var(--nav-bottom);
+      transform: translate3d(-50%, 0, 0);
+      width: min(calc(100% - 22px), 360px);
+      height: var(--nav-h);
+      padding: 5px;
+      border-radius: var(--r-pill);
+      background: var(--nav-glass);
+      border: 1px solid var(--nav-border);
+      backdrop-filter: blur(20px) saturate(140%);
+      -webkit-backdrop-filter: blur(20px) saturate(140%);
+      box-shadow: 0 8px 26px rgba(15, 23, 42, 0.10);
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      align-items: center;
+      z-index: 40;
+    }
+
+    .nav-indicator {
+      position: absolute;
+      top: 5px;
+      bottom: 5px;
+      left: 5px;
+      width: calc((100% - 10px) / 4);
+      border-radius: var(--r-pill);
+      background: var(--nav-pill);
+      transition: transform 280ms var(--ease-out);
+      pointer-events: none;
+    }
+
+    .nav-btn {
+      position: relative;
+      z-index: 1;
+      height: 100%;
+      border-radius: var(--r-pill);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--text-2);
+      transition: color 180ms ease;
+    }
+
+    .nav-btn.active {
+      color: var(--accent-teal);
+    }
+
+    /* Home Donut Chart */
+    .home-donut-wrap {
+      display: flex;
+      flex-direction: row-reverse;
+      align-items: center;
+      justify-content: center;
+      gap: 18px;
+      margin: 14px 0 8px;
+    }
+    .home-donut-svg {
+      width: 144px;
+      height: 144px;
+      flex-shrink: 0;
+      overflow: visible;
+    }
+    .home-donut-slice {
+      cursor: pointer;
+      transition: stroke-width 200ms var(--ease-out), opacity 180ms ease, stroke-dasharray 520ms var(--ease-out);
+    }
+    .home-donut-slice:hover, .home-donut-slice.active {
+      stroke-width: 19;
+    }
+    .home-donut-legend {
+      flex: 1;
+      display: grid;
+      gap: 6px;
+      min-width: 0;
+    }
+    .home-donut-legend .legend-item {
+      cursor: pointer;
+      background: transparent;
+      padding: 4px 2px;
+      border-radius: 0;
+      border: none;
+      transition: opacity 160ms ease;
+    }
+    .home-donut-legend .legend-item.active {
+      background: transparent;
+      opacity: 1;
+    }
+
+    .nav-indicator {
+      position: absolute;
+      top: 5px;
+      bottom: 5px;
+      left: 5px;
+      width: calc((100% - 10px) / 5);
+      border-radius: var(--r-pill);
+      background: var(--nav-pill);
+      transition: transform 280ms var(--ease-out);
+      pointer-events: none;
+    }
+
+    .nav-btn {
+      position: relative;
+      z-index: 1;
+      height: 100%;
+      border-radius: var(--r-pill);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      color: var(--text-2);
+      font-size: 10px;
+      font-weight: 650;
+      transition: color 180ms ease;
+    }
+
+    .nav-btn.active {
+      color: var(--accent-teal);
+    }
+
+    /* =========================================================
+       FLOATING PiP CAPSULE TIMER
+       ========================================================= */
+    .pip-capsule {
+      position: fixed;
+      z-index: 50;
+      border-radius: 22px;
+      background: var(--capsule-glass);
+      border: 1px solid var(--border-strong);
+      backdrop-filter: blur(18px) saturate(145%);
+      -webkit-backdrop-filter: blur(18px) saturate(145%);
+      box-shadow: 0 10px 28px rgba(15, 23, 42, 0.16);
+      touch-action: none;
+      user-select: none;
+      transition: width 260ms var(--ease-spring), border-radius 220ms ease, box-shadow 200ms ease;
+      overflow: hidden;
+    }
+
+    .pip-capsule.collapsed {
+      width: auto;
+      border-radius: var(--r-pill);
+    }
+
+    .pip-capsule.expanded {
+      width: min(292px, calc(100vw - 24px));
+      border-radius: 22px;
+    }
+
+    .pip-head {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 13px;
+      cursor: grab;
+    }
+
+    .pip-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      transition: background-color 240ms ease;
+    }
+
+    .pip-timer {
+      font-size: 13px;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -0.01em;
+      white-space: nowrap;
+    }
+
+    .pip-body {
+      padding: 0 12px 12px;
+      border-top: 1px solid var(--border);
+      display: none;
+    }
+
+    .pip-capsule.expanded .pip-body {
+      display: block;
+      animation: screenIn 200ms var(--ease-out);
+    }
+
+    /* =========================================================
+       WRAPPED DECK
+       ========================================================= */
+    .wrapped-card {
+      border-radius: 28px;
+      padding: 24px 20px 22px;
+      color: #fff;
+      min-height: 360px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      position: relative;
+      overflow: hidden;
+      box-shadow: var(--shadow-pop);
+      touch-action: pan-y;
+    }
+
+    .wrapped-progress {
+      display: flex;
+      gap: 5px;
+      margin-bottom: 18px;
+    }
+
+    .wp-seg {
+      flex: 1;
+      height: 3px;
+      border-radius: 4px;
+      background: rgba(255, 255, 255, 0.28);
+      overflow: hidden;
+    }
+
+    .wp-fill {
+      height: 100%;
+      background: #fff;
+      transition: width 260ms var(--ease-out);
+    }
+
+    .wrapped-big {
+      font-size: clamp(28px, 8.8vw, 42px);
+      font-weight: 850;
+      letter-spacing: -0.035em;
+      line-height: 1.08;
+      margin: 8px 0 12px;
+    }
+
+    .wrapped-slide-anim {
+      animation: slideGlide 260ms var(--ease-out);
+    }
+    @keyframes slideGlide {
+      from { opacity: 0.25; transform: translate3d(18px, 0, 0); }
+      to { opacity: 1; transform: translate3d(0, 0, 0); }
+    }
+
+    /* =========================================================
+       BOTTOM SHEET & TOAST
+       ========================================================= */
+    .sheet-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.42);
+      backdrop-filter: blur(4px);
+      z-index: 70;
+      display: none;
+      align-items: flex-end;
+      justify-content: center;
+    }
+
+    .sheet-backdrop.open {
+      display: flex;
+      animation: fadeIn 180ms ease;
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+
+    .sheet {
+      width: 100%;
+      max-width: var(--max-w);
+      max-height: 86vh;
+      overflow-y: auto;
+      background: var(--surface-solid);
+      border: 1px solid var(--border);
+      border-bottom: none;
+      border-radius: 28px 28px 0 0;
+      padding: 10px 18px max(22px, env(safe-area-inset-bottom));
+      box-shadow: var(--shadow-pop);
+      animation: sheetUp 280ms var(--ease-out);
+    }
+
+    @keyframes sheetUp {
+      from { transform: translate3d(0, 100%, 0); }
+      to { transform: translate3d(0, 0, 0); }
+    }
+
+    .sheet-handle {
+      width: 38px;
+      height: 4px;
+      border-radius: 4px;
+      background: var(--border-strong);
+      margin: 0 auto 14px;
+    }
+
+    .sheet-option {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 13px 14px;
+      border-radius: var(--r-md);
+      background: var(--surface-muted);
+      margin-bottom: 8px;
+      text-align: left;
+      border: 1px solid transparent;
+    }
+    .sheet-option.active {
+      border-color: var(--accent-teal);
+      background: var(--accent-soft);
+    }
+
+    .toast {
+      position: fixed;
+      left: 50%;
+      bottom: calc(var(--nav-h) + var(--nav-bottom) + 14px);
+      transform: translate3d(-50%, 16px, 0);
+      background: var(--text);
+      color: var(--bg);
+      padding: 10px 16px;
+      border-radius: var(--r-pill);
+      font-size: 12.5px;
+      font-weight: 650;
+      box-shadow: var(--shadow-pop);
+      opacity: 0;
+      pointer-events: none;
+      z-index: 90;
+      transition: opacity 200ms ease, transform 240ms var(--ease-out);
+      max-width: calc(100vw - 32px);
+      text-align: center;
+    }
+    .toast.show {
+      opacity: 1;
+      transform: translate3d(-50%, 0, 0);
+    }
+
+    /* SVG chart animations */
+    .svg-bar {
+      transform-box: fill-box;
+      transform-origin: bottom;
+      animation: barRise 520ms var(--ease-out) both;
+    }
+    .svg-line {
+      stroke-dasharray: 1200;
+      stroke-dashoffset: 1200;
+      animation: drawLine 900ms var(--ease-out) forwards;
+    }
+    @keyframes drawLine {
+      to { stroke-dashoffset: 0; }
+    }
+
+    /* Regret Banner */
+    .regret-hero {
+      border-radius: var(--r-lg);
+      padding: 20px 18px;
+      background: linear-gradient(145deg, #1b1e26 0%, #2d1b20 100%);
+      color: #fff;
+      margin-bottom: 12px;
+      box-shadow: var(--shadow-card);
+    }
+
+    .regret-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+      margin-top: 14px;
+    }
+    .regret-cell {
+      background: rgba(255, 255, 255, 0.08);
+      border-radius: var(--r-sm);
+      padding: 10px;
+    }
+
+    /* =========================================================
+       ANALYTICS WRAPPED TILE (Spotify Wrapped Style + 1-Month Lock)
+       ========================================================= */
+    .wrapped-tile {
+      position: relative;
+      border-radius: var(--r-lg);
+      padding: 16px;
+      margin-bottom: 12px;
+      background: #121212;
+      color: #fff;
+      overflow: hidden;
+      border: 1px solid rgba(255, 255, 255, 0.10);
+      box-shadow: var(--shadow-card);
+    }
+
+    .wrapped-tile-bg {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      opacity: 0.9;
+    }
+
+    .wrapped-tile-inner {
+      position: relative;
+      z-index: 1;
+    }
+
+    .wrapped-lock-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 10.5px;
+      font-weight: 750;
+      padding: 4px 9px;
+      border-radius: var(--r-pill);
+      background: rgba(255, 255, 255, 0.12);
+      color: #fff;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      backdrop-filter: blur(8px);
+    }
+
+    .wrapped-lock-pill.unlocked {
+      background: rgba(30, 215, 96, 0.18);
+      color: #1ed760;
+      border-color: rgba(30, 215, 96, 0.35);
+    }
+
+    .wrapped-poster-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+      margin-top: 12px;
+    }
+
+    .wrapped-poster {
+      position: relative;
+      border-radius: 18px;
+      padding: 14px 12px 12px;
+      min-height: 136px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      text-align: left;
+      color: #fff;
+      overflow: hidden;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      transition: transform 180ms var(--ease-out), filter 180ms ease;
+    }
+
+    .wrapped-poster:hover {
+      transform: translateY(-2px);
+    }
+
+    .wrapped-poster.monthly {
+      background: linear-gradient(145deg, #0b3b24 0%, #14833b 58%, #1ed760 100%);
+    }
+
+    .wrapped-poster.annual {
+      background: linear-gradient(145deg, #2d1065 0%, #c81d77 56%, #ff6b2b 100%);
+    }
+
+    .wrapped-poster.locked {
+      filter: grayscale(0.75) brightness(0.65);
+      opacity: 0.82;
+    }
+
+    .wrapped-poster-art {
+      position: absolute;
+      right: -18px;
+      bottom: -18px;
+      width: 92px;
+      height: 92px;
+      opacity: 0.25;
+      pointer-events: none;
+    }
+
+    .wrapped-play-fab {
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      background: #1ed760;
+      color: #09140d;
+      display: grid;
+      place-items: center;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.32);
+      flex-shrink: 0;
+    }
+
+    .wrapped-poster.annual .wrapped-play-fab {
+      background: #ffffff;
+      color: #121212;
+    }
+
+    .wrapped-poster.locked .wrapped-play-fab {
+      background: rgba(255, 255, 255, 0.2);
+      color: #fff;
+    }
+
+    .wrapped-lock-bar {
+      margin-top: 10px;
+      padding: 10px 12px;
+      border-radius: var(--r-sm);
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.10);
+    }
+
+    /* =========================================================
+       FULL-SCREEN SPOTIFY WRAPPED STORY OVERLAY
+       ========================================================= */
+    .spotify-story-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 65;
+      background: rgba(8, 8, 10, 0.94);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 0;
+    }
+
+    .spotify-story-overlay.open {
+      display: flex;
+      animation: fadeIn 200ms ease;
+    }
+
+    .sp-frame {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      max-width: 460px;
+      max-height: 860px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: max(16px, env(safe-area-inset-top)) 18px max(22px, env(safe-area-inset-bottom));
+      color: #fff;
+      touch-action: pan-y;
+      user-select: none;
+    }
+
+    @media (min-width: 520px) {
+      .sp-frame {
+        height: min(92vh, 800px);
+        border-radius: 28px;
+        box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+        border: 1px solid rgba(255, 255, 255, 0.12);
+      }
+    }
+
+    .sp-bg-art {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    .sp-top, .sp-stage, .sp-footer {
+      position: relative;
+      z-index: 3;
+    }
+
+    .sp-progress {
+      display: flex;
+      gap: 4px;
+      margin-bottom: 14px;
+    }
+
+    .sp-seg {
+      flex: 1;
+      height: 3px;
+      border-radius: 4px;
+      background: rgba(255, 255, 255, 0.28);
+      overflow: hidden;
+    }
+
+    .sp-fill {
+      height: 100%;
+      width: 0%;
+      background: #fff;
+      border-radius: 4px;
+    }
+
+    .sp-fill.done { width: 100%; }
+    .sp-fill.active {
+      animation: spFillBar 6000ms linear forwards;
+    }
+    .sp-fill.active.paused {
+      animation-play-state: paused;
+    }
+
+    @keyframes spFillBar {
+      from { width: 0%; }
+      to { width: 100%; }
+    }
+
+    .sp-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .sp-icon-btn {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      background: rgba(0, 0, 0, 0.28);
+      color: #fff;
+      display: grid;
+      place-items: center;
+      backdrop-filter: blur(8px);
+    }
+
+    .sp-tap-zones {
+      position: absolute;
+      inset: 76px 0 86px;
+      z-index: 2;
+      display: grid;
+      grid-template-columns: 32% 68%;
+    }
+
+    .sp-stage {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      pointer-events: none;
+      padding: 12px 4px;
+    }
+
+    .sp-kicker {
+      display: inline-block;
+      align-self: flex-start;
+      font-size: 11px;
+      font-weight: 850;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      padding: 5px 10px;
+      border-radius: var(--r-pill);
+      background: rgba(0, 0, 0, 0.28);
+      margin-bottom: 16px;
+      animation: spPopUp 380ms var(--ease-out) both;
+    }
+
+    .sp-headline {
+      font-size: clamp(36px, 11vw, 54px);
+      font-weight: 900;
+      letter-spacing: -0.04em;
+      line-height: 1.02;
+      margin-bottom: 16px;
+      word-break: break-word;
+      animation: spPopUp 440ms var(--ease-out) 60ms both;
+    }
+
+    .sp-copy {
+      font-size: 16px;
+      font-weight: 550;
+      line-height: 1.5;
+      opacity: 0.92;
+      max-width: 94%;
+      animation: spPopUp 480ms var(--ease-out) 120ms both;
+    }
+
+    @keyframes spPopUp {
+      from { opacity: 0; transform: translate3d(0, 22px, 0) scale(0.97); }
+      to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+    }
+
+    .sp-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .sp-share-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 11px 18px;
+      border-radius: var(--r-pill);
+      background: #fff;
+      color: #121212;
+      font-size: 13px;
+      font-weight: 800;
+      box-shadow: 0 8px 22px rgba(0, 0, 0, 0.28);
+    }
+
+    /* Apps 3-Category Tiles (Productive, Wasted, Normal) */
+    .apps-cat-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+
+    .apps-cat-tile {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--r-md);
+      padding: 11px 10px;
+      text-align: left;
+      box-shadow: var(--shadow-card);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      min-width: 0;
+      transition: border-color var(--t-fast) ease, background-color var(--t-fast) ease, transform 140ms var(--ease-out);
+    }
+
+    .apps-cat-tile.active-productive {
+      border-color: var(--prod-bar);
+      background: var(--ok-bg);
+    }
+
+    .apps-cat-tile.active-wasted {
+      border-color: var(--wasted-bar);
+      background: var(--danger-bg);
+    }
+
+    .apps-cat-tile.active-neutral {
+      border-color: var(--neutral-bar);
+      background: var(--surface-muted);
+    }
+
+    .apps-cat-head {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--text-2);
+      margin-bottom: 5px;
+    }
+
+    .apps-cat-time {
+      font-size: clamp(13px, 3.6vw, 15px);
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* App Detail — Horizontally Scrollable & Pinch-Zoomable History Chart */
+    .app-hist-controls {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      background: var(--surface-muted);
+      border: 1px solid var(--border);
+      border-radius: var(--r-pill);
+      padding: 2px;
+    }
+
+    .app-hist-zbtn {
+      min-width: 24px;
+      height: 22px;
+      padding: 0 7px;
+      border-radius: var(--r-pill);
+      font-size: 11px;
+      font-weight: 750;
+      color: var(--text-2);
+      display: grid;
+      place-items: center;
+    }
+
+    .app-hist-zbtn:hover {
+      background: var(--surface-hover);
+      color: var(--text);
+    }
+
+    .app-hist-scroller {
+      overflow-x: auto;
+      overflow-y: hidden;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: none;
+      touch-action: pan-x;
+      user-select: none;
+      border-bottom: 1px solid var(--border);
+      cursor: grab;
+    }
+
+    .app-hist-scroller::-webkit-scrollbar {
+      display: none;
+    }
+
+    .app-hist-scroller.dragging {
+      cursor: grabbing;
+    }
+
+    .app-hist-track {
+      display: flex;
+      align-items: stretch;
+      height: 124px;
+      width: max-content;
+      --day-step: 46px;
+      --day-gap: 3px;
+      --bar-rad: 5px;
+    }
+
+    .app-hist-col {
+      width: var(--day-step);
+      flex: 0 0 var(--day-step);
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 0 var(--day-gap);
+      cursor: pointer;
+    }
+
+    .app-hist-bar-wrap {
+      flex: 1;
+      width: 100%;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      align-items: center;
+    }
+
+    .app-hist-val {
+      display: none;
+      font-size: 8.5px;
+      font-weight: 700;
+      color: var(--text-2);
+      line-height: 1.1;
+      margin-bottom: 2px;
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+      pointer-events: none;
+    }
+
+    .app-hist-track.zoom-wide .app-hist-val {
+      display: block;
+    }
+
+    .app-hist-bar {
+      width: 100%;
+      min-height: 4px;
+      border-radius: var(--bar-rad) var(--bar-rad) 2px 2px;
+      transition: box-shadow 140ms ease, opacity 140ms ease;
+    }
+
+    .app-hist-col.selected .app-hist-bar {
+      box-shadow: 0 0 0 2px var(--text);
+    }
+
+    .app-hist-lbl {
+      height: 18px;
+      line-height: 18px;
+      font-size: 9.5px;
+      color: var(--text-3);
+      white-space: nowrap;
+      overflow: visible;
+      margin-top: 3px;
+      font-variant-numeric: tabular-nums;
+      pointer-events: none;
+      transition: opacity 150ms ease;
+    }
+
+    .app-hist-col[data-first="1"] .app-hist-lbl,
+    .app-hist-col.selected .app-hist-lbl {
+      color: var(--text);
+      font-weight: 750;
+    }
+
+    .app-hist-track.zoom-mid .app-hist-lbl,
+    .app-hist-track.zoom-compact .app-hist-lbl,
+    .app-hist-track.zoom-dense .app-hist-lbl {
+      opacity: 0;
+    }
+
+    .app-hist-track.zoom-mid .app-hist-col[data-m3="1"] .app-hist-lbl,
+    .app-hist-track.zoom-mid .app-hist-col[data-first="1"] .app-hist-lbl,
+    .app-hist-track.zoom-compact .app-hist-col[data-m7="1"] .app-hist-lbl,
+    .app-hist-track.zoom-compact .app-hist-col[data-first="1"] .app-hist-lbl,
+    .app-hist-track.zoom-dense .app-hist-col[data-first="1"] .app-hist-lbl {
+      opacity: 1;
+    }
+
+    .app-hist-meta {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin: 7px 0 14px;
+      font-size: 11.5px;
+    }
+
+    /* Reduced motion */
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+      }
+    }
+
+    /* Fallback error card */
+    .error-card {
+      max-width: 440px;
+      margin: 48px auto;
+      padding: 24px;
+      border-radius: 22px;
+      background: var(--surface-solid);
+      border: 1px solid var(--border);
+      text-align: center;
+      box-shadow: var(--shadow-pop);
+    }
+  </style>
+</head>
+<body>
+  <div id="app-root" class="app-shell">
+    <!-- Top Header -->
+    <header class="app-header">
+      <div class="brand">
+        <button type="button" id="btn-brand-sync" class="brand-mark" aria-label="Sync data" title="Sync now">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+            <path d="M3 3v5h5" />
+            <path d="M12 7v5l3 2" />
+          </svg>
+        </button>
+        <div>
+          <div class="brand-title">REWIND</div>
+          <div class="brand-sub" id="header-sub">Smart Screen Time</div>
+        </div>
+      </div>
+      <div class="header-actions">
+        <span class="sim-pill">Demo</span>
+      </div>
+    </header>
+
+    <!-- Main Screens -->
+    <main>
+      <section id="screen-home" class="screen active"></section>
+      <section id="screen-analytics" class="screen"></section>
+      <section id="screen-wrapped" class="screen"></section>
+      <section id="screen-apps" class="screen"></section>
+      <section id="screen-settings" class="screen"></section>
+    </main>
+  </div>
+
+  <!-- Floating PiP Capsule Timer -->
+  <div id="pip-capsule" class="pip-capsule collapsed" style="top: 76px; right: 14px;"></div>
+
+  <!-- Bottom Navigation Capsule (Light Frosted Glass) -->
+  <nav class="bottom-nav" aria-label="Main navigation">
+    <div class="nav-indicator" id="nav-indicator"></div>
+    <button class="nav-btn active" data-tab="home" aria-label="Home" title="Home">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 10v10h14V10"/></svg>
+    </button>
+    <button class="nav-btn" data-tab="analytics" aria-label="Analytics" title="Analytics">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10"/><path d="M10 20V4"/><path d="M16 20v-7"/><path d="M22 20H2"/></svg>
+    </button>
+    <button class="nav-btn" data-tab="apps" aria-label="Apps" title="Apps">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>
+    </button>
+    <button class="nav-btn" data-tab="settings" aria-label="Settings" title="Settings">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c0 .69.4 1.31 1.02 1.6.16.07.33.11.49.11H21a2 2 0 1 1 0 4h-.09c-.69 0-1.31.4-1.51 1.29z"/></svg>
+    </button>
+  </nav>
+
+  <!-- Bottom Sheet Modal -->
+  <div id="sheet-backdrop" class="sheet-backdrop" role="dialog" aria-modal="true">
+    <div id="sheet-content" class="sheet"></div>
+  </div>
+
+  <!-- Spotify-Style Full-Screen Wrapped Story Overlay -->
+  <div id="spotify-wrapped-overlay" class="spotify-story-overlay" role="dialog" aria-modal="true" aria-label="REWIND Wrapped"></div>
+
+  <!-- Toast -->
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      /* =========================================================
+         GLOBAL UTILITIES & FORMATTERS
+         Rule: Any duration >= 24 hours (1440m / 86400s) MUST show days.
+         ========================================================= */
+      const pad2 = (n) => String(Math.floor(Math.max(0, n))).padStart(2, '0');
+
+      const fmtHM = (min) => {
+        const total = Math.max(0, Math.round(min || 0));
+        if (total >= 1440) {
+          const d = Math.floor(total / 1440);
+          const rem = total % 1440;
+          const h = Math.floor(rem / 60);
+          const m = rem % 60;
+          if (h === 0 && m === 0) return `${d}d`;
+          if (h === 0) return `${d}d ${pad2(m)}m`;
+          if (m === 0) return `${d}d ${h}h`;
+          return `${d}d ${h}h ${pad2(m)}m`;
+        }
+        const h = Math.floor(total / 60);
+        const m = total % 60;
+        if (h === 0) return `${m}m`;
+        return `${h}h ${pad2(m)}m`;
+      };
+
+      const fmtHMS = (sec) => {
+        const total = Math.max(0, Math.floor(sec || 0));
+        const d = Math.floor(total / 86400);
+        const rem = total % 86400;
+        const h = Math.floor(rem / 3600);
+        const m = Math.floor((rem % 3600) / 60);
+        const s = rem % 60;
+        if (d > 0) return `${d}d ${h}:${pad2(m)}:${pad2(s)}`;
+        return `${h}:${pad2(m)}:${pad2(s)}`;
+      };
+
+      const fmtDaysHM = (min) => {
+        const total = Math.max(0, Math.round(min || 0));
+        const d = Math.floor(total / 1440);
+        const h = Math.floor((total % 1440) / 60);
+        const m = total % 60;
+        return `${d} day${d === 1 ? '' : 's'}, ${pad2(h)} hr${h === 1 ? '' : 's'}, ${pad2(m)} min`;
+      };
+
+      const toDateKey = (date) => {
+        const y = date.getFullYear();
+        const m = pad2(date.getMonth() + 1);
+        const d = pad2(date.getDate());
+        return `${y}-${m}-${d}`;
+      };
+
+      const fmtShortDate = (key) => {
+        const [y, m, d] = key.split('-').map(Number);
+        const dt = new Date(y, m - 1, d);
+        return dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+      };
+
+      const fmtHourLabel = (h) => {
+        const hh = h % 24;
+        if (hh === 0) return '12a';
+        if (hh === 12) return '12p';
+        return hh < 12 ? `${hh}a` : `${hh - 12}p`;
+      };
+
+      const esc = (str) => String(str || '').replace(/[&<>"']/g, (c) => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[c]));
+
+      /* Deterministic PRNG for realistic repeatable seed data */
+      const createRng = (seed) => {
+        let s = seed >>> 0;
+        return () => {
+          s = (s * 1664525 + 1013904223) >>> 0;
+          return s / 4294967296;
+        };
+      };
+
+      /* =========================================================
+         INLINE SVG APP ICONS
+         ========================================================= */
+      const APP_ICONS = {
+        youtube: '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M21.6 7.2a2.7 2.7 0 0 0-1.9-1.9C18 4.8 12 4.8 12 4.8s-6 0-7.7.5A2.7 2.7 0 0 0 2.4 7.2 28 28 0 0 0 2 12a28 28 0 0 0 .4 4.8 2.7 2.7 0 0 0 1.9 1.9c1.7.5 7.7.5 7.7.5s6 0 7.7-.5a2.7 2.7 0 0 0 1.9-1.9A28 28 0 0 0 22 12a28 28 0 0 0-.4-4.8zM10 15.2V8.8L15.4 12 10 15.2z"/></svg>',
+        instagram: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor"/></svg>',
+        netflix: '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M6 3h3.2l5.6 11.4V3H18v18h-3.1L9.2 9.4V21H6V3z"/></svg>',
+        chrome: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5"/><path d="M12 8.5h8.2M8.9 13.7 4.8 6.6M15.1 13.7 11 20.8"/></svg>',
+        google: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><path d="M20 12.2c0 4.6-3.2 7.8-8 7.8a8 8 0 1 1 5.6-13.7"/><path d="M12 12h8"/></svg>',
+        chatgpt: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 3a4.5 4.5 0 0 1 4 2.4A4.5 4.5 0 0 1 20 10a4.5 4.5 0 0 1-1.3 3.2A4.5 4.5 0 0 1 16 20a4.5 4.5 0 0 1-4-1.6A4.5 4.5 0 0 1 8 20a4.5 4.5 0 0 1-3.3-7.6A4.5 4.5 0 0 1 8 4a4.5 4.5 0 0 1 4-1z"/></svg>',
+        kindle: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>',
+        spotify: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M8 10c2.8-.8 5.8-.6 8.2.8M8.7 13c2.2-.6 4.7-.4 6.6.7M9.3 15.8c1.7-.4 3.5-.3 5 .6"/></svg>',
+        whatsapp: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 11.5a8.5 8.5 0 0 1-12.5 7.5L3 20.5l1.6-5.2A8.5 8.5 0 1 1 21 11.5z"/></svg>',
+        keep: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.7.5 1.1 1.3 1.1 2.1h4.8c0-.8.4-1.6 1.1-2.1A6 6 0 0 0 12 3z"/></svg>',
+        twitter: '<svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor"><path d="M18.2 3h3.1l-6.8 7.8L22.5 21h-6.2l-4.9-6.4L5.8 21H2.7l7.3-8.4L2.3 3h6.4l4.4 5.8L18.2 3zm-1.1 16.1h1.7L7.6 4.8H5.8l11.3 14.3z"/></svg>',
+        reddit: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="13" r="6"/><circle cx="9.8" cy="12.5" r="0.8" fill="currentColor"/><circle cx="14.2" cy="12.5" r="0.8" fill="currentColor"/><path d="M9.5 15.5c1 .8 4 .8 5 0M12 7l1.5-3 3.5.8"/></svg>'
+      };
+
+      /* =========================================================
+         SANDBOX-SAFE PERSISTENCE LAYER
+         IndexedDB (500ms strict timeout) -> localStorage -> Memory
+         ========================================================= */
+      const STORAGE = {
+        backend: 'In-Memory',
+        dbName: 'rewind_db_v1',
+        storeName: 'state_kv',
+        db: null,
+        mem: {},
+
+        openIDB() {
+          return new Promise((resolve, reject) => {
+            if (typeof indexedDB === 'undefined') return reject(new Error('No IndexedDB'));
+            let settled = false;
+            const timer = setTimeout(() => {
+              if (!settled) { settled = true; reject(new Error('IDB timeout')); }
+            }, 500);
+            try {
+              const req = indexedDB.open(this.dbName, 1);
+              req.onupgradeneeded = (e) => {
+                const db = e.target.result;
+                if (!db.objectStoreNames.contains(this.storeName)) {
+                  db.createObjectStore(this.storeName);
+                }
+              };
+              req.onsuccess = (e) => {
+                if (!settled) {
+                  settled = true;
+                  clearTimeout(timer);
+                  resolve(e.target.result);
+                }
+              };
+              req.onerror = () => {
+                if (!settled) { settled = true; clearTimeout(timer); reject(req.error); }
+              };
+            } catch (err) {
+              if (!settled) { settled = true; clearTimeout(timer); reject(err); }
+            }
+          });
+        },
+
+        async init() {
+          try {
+            this.db = await this.openIDB();
+            this.backend = 'IndexedDB';
+            return;
+          } catch (_) { /* Fallback */ }
+          try {
+            const k = '__rewind_probe__';
+            localStorage.setItem(k, '1');
+            localStorage.removeItem(k);
+            this.backend = 'localStorage';
+          } catch (_) {
+            this.backend = 'In-Memory';
+          }
+        },
+
+        async save(key, value) {
+          this.mem[key] = value;
+          try {
+            if (this.backend === 'IndexedDB' && this.db) {
+              await new Promise((res, rej) => {
+                const tx = this.db.transaction(this.storeName, 'readwrite');
+                tx.objectStore(this.storeName).put(value, key);
+                tx.oncomplete = () => res();
+                tx.onerror = () => rej(tx.error);
+              });
+              return;
+            }
+            if (this.backend === 'localStorage') {
+              localStorage.setItem(`rewind_${key}`, JSON.stringify(value));
+            }
+          } catch (_) { /* Keep in memory */ }
+        },
+
+        async load(key) {
+          try {
+            if (this.backend === 'IndexedDB' && this.db) {
+              return await new Promise((res, rej) => {
+                const tx = this.db.transaction(this.storeName, 'readonly');
+                const req = tx.objectStore(this.storeName).get(key);
+                req.onsuccess = () => res(req.result);
+                req.onerror = () => rej(req.error);
+              });
+            }
+            if (this.backend === 'localStorage') {
+              const raw = localStorage.getItem(`rewind_${key}`);
+              return raw ? JSON.parse(raw) : undefined;
+            }
+          } catch (_) { /* Ignore */ }
+          return this.mem[key];
+        }
+      };
+
+      /* =========================================================
+         MODULAR ANDROID USAGE DATA PROVIDER (Simulated Mock)
+         ========================================================= */
+      const DEFAULT_APPS = [
+        { id: 'youtube', pkg: 'com.google.android.youtube', name: 'YouTube', color: '#dc2626', classification: 'wasted', limitMin: 60, pinned: true, baseMin: 74, opens: 11 },
+        { id: 'instagram', pkg: 'com.instagram.android', name: 'Instagram', color: '#d946ef', classification: 'wasted', limitMin: 40, pinned: true, baseMin: 58, opens: 19 },
+        { id: 'netflix', pkg: 'com.netflix.mediaclient', name: 'Netflix', color: '#b91c1c', classification: 'wasted', limitMin: 45, pinned: true, baseMin: 36, opens: 3 },
+        { id: 'twitter', pkg: 'com.twitter.android', name: 'X / Twitter', color: '#334155', classification: 'wasted', limitMin: 25, pinned: false, baseMin: 24, opens: 14 },
+        { id: 'reddit', pkg: 'com.reddit.frontpage', name: 'Reddit', color: '#ea580c', classification: 'wasted', limitMin: 25, pinned: false, baseMin: 19, opens: 8 },
+        { id: 'chrome', pkg: 'com.android.chrome', name: 'Chrome', color: '#2563eb', classification: 'neutral', limitMin: 0, pinned: false, baseMin: 42, opens: 16 },
+        { id: 'google', pkg: 'com.google.android.googlequicksearchbox', name: 'Google', color: '#0284c7', classification: 'neutral', limitMin: 0, pinned: false, baseMin: 18, opens: 12 },
+        { id: 'spotify', pkg: 'com.spotify.music', name: 'Spotify', color: '#16a34a', classification: 'neutral', limitMin: 0, pinned: false, baseMin: 34, opens: 5 },
+        { id: 'whatsapp', pkg: 'com.whatsapp', name: 'WhatsApp', color: '#059669', classification: 'neutral', limitMin: 0, pinned: false, baseMin: 31, opens: 24 },
+        { id: 'chatgpt', pkg: 'com.openai.chatgpt', name: 'ChatGPT', color: '#0d9488', classification: 'productive', limitMin: 0, pinned: false, baseMin: 38, opens: 9 },
+        { id: 'kindle', pkg: 'com.amazon.kindle', name: 'Kindle', color: '#ca8a04', classification: 'productive', limitMin: 0, pinned: false, baseMin: 32, opens: 3 },
+        { id: 'keep', pkg: 'com.google.android.keep', name: 'Google Keep', color: '#d97706', classification: 'productive', limitMin: 0, pinned: false, baseMin: 14, opens: 7 }
+      ];
+
+      const UsageDataProvider = {
+        mode: 'MOCK_USAGE_STATS_MANAGER',
+
+        generateSeed(daysBack = 380) {
+          const rng = createRng(20261222);
+          const today = new Date();
+          const records = {};
+          const hourly = new Array(24).fill(0).map(() => ({ min: 0, appId: 'chrome' }));
+
+          // Realistic waking curve weights
+          const hourWeights = [
+            0.25, 0.12, 0.04, 0.02, 0.02, 0.06,
+            0.25, 0.55, 0.85, 1.05, 0.95, 1.10,
+            1.25, 1.15, 0.90, 0.88, 1.02, 1.20,
+            1.45, 1.55, 1.65, 1.50, 1.20, 0.72
+          ];
+
+          for (let i = daysBack - 1; i >= 0; i--) {
+            const dt = new Date(today.getFullYear(), today.getMonth(), today.getDate() - i);
+            const key = toDateKey(dt);
+            const isWeekend = dt.getDay() === 0 || dt.getDay() === 6;
+            const dayFactor = isWeekend ? 1.24 : 0.94;
+            const appsUsage = {};
+            const appsOpens = {};
+            let unlocks = Math.round((46 + rng() * 28) * (isWeekend ? 1.15 : 1));
+
+            DEFAULT_APPS.forEach((app) => {
+              const jitter = 0.52 + rng() * 0.98;
+              let mins = Math.round(app.baseMin * dayFactor * jitter);
+              if (app.id === 'netflix' && isWeekend) mins = Math.round(mins * 1.45);
+              if (app.id === 'kindle' && isWeekend) mins = Math.round(mins * 1.2);
+              appsUsage[app.id] = Math.max(0, mins);
+              appsOpens[app.id] = Math.max(0, Math.round(app.opens * jitter));
+            });
+
+            // Make "Today" vividly demonstrate limits + brutal roast + rich timeline
+            if (i === 0) {
+              appsUsage.youtube = 98;   // 1h 38m (over 60m limit)
+              appsUsage.instagram = 74; // 1h 14m (over 40m limit -> harsh/critical)
+              appsUsage.netflix = 42;   // 42m (near 45m limit -> orange)
+              appsUsage.twitter = 31;
+              appsUsage.reddit = 22;
+              appsUsage.chrome = 48;
+              appsUsage.google = 21;
+              appsUsage.spotify = 39;
+              appsUsage.whatsapp = 34;
+              appsUsage.chatgpt = 54;
+              appsUsage.kindle = 41;
+              appsUsage.keep = 16;
+              unlocks = 79;
+            }
+
+            records[key] = { date: key, unlocks, apps: appsUsage, opens: appsOpens };
+          }
+
+          // Today's 24-hour distribution
+          const todayRec = records[toDateKey(today)];
+          const totalTodayMin = Object.values(todayRec.apps).reduce((a, b) => a + b, 0);
+          const wSum = hourWeights.reduce((a, b) => a + b, 0);
+          const dominantCycle = ['instagram', 'youtube', 'chatgpt', 'chrome', 'whatsapp', 'kindle', 'netflix', 'twitter', 'spotify', 'reddit'];
+          hourWeights.forEach((w, h) => {
+            const min = Math.round((w / wSum) * totalTodayMin);
+            const appId = h >= 21 ? (h % 2 === 0 ? 'netflix' : 'instagram')
+              : (h >= 9 && h <= 12) ? (h % 2 === 0 ? 'chatgpt' : 'chrome')
+              : dominantCycle[h % dominantCycle.length];
+            hourly[h] = { min, appId };
+          });
+
+          return {
+            apps: DEFAULT_APPS.map((a) => ({ ...a })),
+            records,
+            todayHourly: hourly,
+            settings: {
+              theme: 'system',
+              dailyWastedLimitMin: 120,
+              roastTone: 'brutal', // brutal | soft | off
+              capsuleEnabled: true,
+              capsuleCorner: 'top-right'
+            },
+            sync: {
+              pendingCount: 0,
+              lastSyncAt: new Date().toISOString()
+            }
+          };
+        }
+      };
+
+      /* =========================================================
+         CENTRALIZED APPLICATION STATE
+         ========================================================= */
+      let STATE = UsageDataProvider.generateSeed(380);
+      const UI = {
+        tab: 'home',
+        homeRange: 'today', // today | week | month | quarter | year | all | custom
+        customStart: null,
+        customEnd: null,
+        analyticsRange: 'week', // today | week | month | quarter | year | all | custom
+        analyticsCustomStart: null,
+        analyticsCustomEnd: null,
+        wrappedMode: 'annual', // monthly | annual
+        wrappedSlide: 0,
+        wrappedDaysOverride: null, // null = actual tracked days; number = preview lock/unlock
+        spotifyStoryOpen: false,
+        spotifyStoryPaused: false,
+        appsFilter: 'all', // all | wasted | productive | pins
+        appsSearch: '',
+        selectedHour: new Date().getHours(),
+        homeDonutSlice: null,
+        capsuleExpanded: false,
+        capsuleActiveApp: 'youtube',
+        capsuleRunning: true,
+        capsuleExtraSec: { youtube: 0, instagram: 0, netflix: 0 },
+        roastSeed: 0
+      };
+
+      /* =========================================================
+         CORE CALCULATION ENGINE (Single Source of Truth)
+         ========================================================= */
+      const CALC = {
+        getAppMap() {
+          const map = {};
+          STATE.apps.forEach((a) => { map[a.id] = a; });
+          return map;
+        },
+
+        sortedKeys() {
+          return Object.keys(STATE.records).sort();
+        },
+
+        getRangeKeys(range, customStart, customEnd) {
+          const keys = this.sortedKeys();
+          if (!keys.length) return [];
+          const last = keys[keys.length - 1];
+          if (range === 'today') return [last];
+          if (range === 'week') return keys.slice(-7);
+          if (range === 'month') return keys.slice(-30);
+          if (range === 'quarter') return keys.slice(-90);
+          if (range === 'year') return keys.slice(-365);
+          if (range === 'all') return keys;
+          if (range === 'custom' && customStart && customEnd) {
+            const s = customStart <= customEnd ? customStart : customEnd;
+            const e = customStart <= customEnd ? customEnd : customStart;
+            return keys.filter((k) => k >= s && k <= e);
+          }
+          return [last];
+        },
+
+        aggregateKeys(keys) {
+          const appMap = this.getAppMap();
+          const byApp = {};
+          const opensByApp = {};
+          STATE.apps.forEach((a) => { byApp[a.id] = 0; opensByApp[a.id] = 0; });
+
+          let totalMin = 0, prodMin = 0, neutralMin = 0, wastedMin = 0, unlocks = 0;
+          let worstDay = { key: keys[0] || '', wastedMin: 0 };
+          const daily = [];
+
+          keys.forEach((k) => {
+            const rec = STATE.records[k];
+            if (!rec) return;
+            unlocks += rec.unlocks || 0;
+            let dTotal = 0, dProd = 0, dNeut = 0, dWast = 0;
+            Object.entries(rec.apps || {}).forEach(([appId, rawMin]) => {
+              const min = Math.max(0, Number(rawMin) || 0);
+              const app = appMap[appId];
+              if (!app) return;
+              byApp[appId] = (byApp[appId] || 0) + min;
+              opensByApp[appId] = (opensByApp[appId] || 0) + (rec.opens?.[appId] || 0);
+              dTotal += min;
+              if (app.classification === 'productive') dProd += min;
+              else if (app.classification === 'wasted') dWast += min;
+              else dNeut += min;
+            });
+            totalMin += dTotal;
+            prodMin += dProd;
+            neutralMin += dNeut;
+            wastedMin += dWast;
+            daily.push({ key: k, totalMin: dTotal, prodMin: dProd, neutralMin: dNeut, wastedMin: dWast, unlocks: rec.unlocks || 0 });
+            if (dWast >= worstDay.wastedMin) worstDay = { key: k, wastedMin: dWast };
+          });
+
+          const appList = STATE.apps
+            .map((app) => ({ app, min: byApp[app.id] || 0, opens: opensByApp[app.id] || 0 }))
+            .sort((a, b) => b.min - a.min);
+
+          const wastedApps = appList.filter((x) => x.app.classification === 'wasted');
+          const daysCount = Math.max(1, keys.length);
+
+          return {
+            daysCount,
+            totalMin,
+            prodMin,
+            neutralMin,
+            wastedMin,
+            unlocks,
+            avgDailyTotal: totalMin / daysCount,
+            avgDailyWasted: wastedMin / daysCount,
+            worstDay,
+            topApp: appList[0] || null,
+            topWastedApp: wastedApps[0] || null,
+            appList,
+            daily
+          };
+        },
+
+        monthlyTrend(monthsBack = 12) {
+          const keys = this.sortedKeys();
+          const buckets = {};
+          const appMap = this.getAppMap();
+          keys.forEach((k) => {
+            const ym = k.slice(0, 7);
+            if (!buckets[ym]) buckets[ym] = { ym, total: 0, wasted: 0, prod: 0 };
+            const rec = STATE.records[k];
+            Object.entries(rec.apps || {}).forEach(([id, min]) => {
+              const app = appMap[id];
+              if (!app) return;
+              buckets[ym].total += min;
+              if (app.classification === 'wasted') buckets[ym].wasted += min;
+              if (app.classification === 'productive') buckets[ym].prod += min;
+            });
+          });
+          return Object.values(buckets).sort((a, b) => a.ym.localeCompare(b.ym)).slice(-monthsBack);
+        },
+
+        getCapsuleColor(usedMin, limitMin) {
+          if (!limitMin || limitMin <= 0) return { color: '#2563eb', label: 'Tracking' };
+          const ratio = usedMin / limitMin;
+          if (ratio < 0.6) return { color: '#16a34a', label: 'Safe' };
+          if (ratio < 0.85) return { color: '#ca8a04', label: 'Approaching' };
+          if (ratio <= 1.0) return { color: '#ea580c', label: 'Near limit' };
+          return { color: '#dc2626', label: 'Exceeded' };
+        },
+
+        getRoast() {
+          const tone = STATE.settings.roastTone;
+          if (tone === 'off') return null;
+
+          const today = this.aggregateKeys(this.getRangeKeys('today'));
+          const limit = STATE.settings.dailyWastedLimitMin;
+          const overDaily = today.wastedMin - limit;
+
+          // Check highest over-limit wasted app
+          let worstAppOver = null;
+          today.appList.forEach(({ app, min }) => {
+            if (app.classification === 'wasted' && app.limitMin > 0 && min > app.limitMin) {
+              const ratio = min / app.limitMin;
+              if (!worstAppOver || ratio > worstAppOver.ratio) {
+                worstAppOver = { app, min, over: min - app.limitMin, ratio };
+              }
+            }
+          });
+
+          if (!worstAppOver && overDaily <= 0) return null;
+
+          const ratio = worstAppOver
+            ? Math.max(worstAppOver.ratio, limit > 0 ? today.wastedMin / limit : 1)
+            : (limit > 0 ? today.wastedMin / limit : 1.1);
+
+          const tier = ratio > 1.8 ? 3 : (ratio > 1.3 ? 2 : 1);
+          const annualDays = ((today.wastedMin * 365) / 1440).toFixed(1);
+          const appName = worstAppOver ? worstAppOver.app.name : 'Wasted Apps';
+          const overMin = worstAppOver ? worstAppOver.over : overDaily;
+          const usedMin = worstAppOver ? worstAppOver.min : today.wastedMin;
+
+          const lines = {
+            instagram: {
+              soft: `You're ${fmtHM(overMin)} over your Instagram limit. Good time to close the feed.`,
+              1: `Congratulations. Instagram knows more about your daily routine than you do.`,
+              2: `${fmtHM(usedMin)} on Instagram today. Strangers filmed their lives; you donated yours watching.`,
+              3: `Unlocked ${today.unlocks} times just to scroll reels. At this pace you're torching ${annualDays} days/year on Instagram alone.`
+            },
+            youtube: {
+              soft: `Past your YouTube cap by ${fmtHM(overMin)}. Wrap up this video and step away.`,
+              1: `You opened YouTube to watch one tutorial. Somehow, the tutorial became a full-time career.`,
+              2: `${fmtHM(usedMin)} watched today. Your "Watch Later" queue grew faster than your actual output.`,
+              3: `Auto-play is stealing ${annualDays} days/year at this rate. Name three useful things you remember from today.`
+            },
+            netflix: {
+              soft: `${fmtHM(overMin)} past your Netflix limit. Pause the next episode when you can.`,
+              1: `Your next episode is waiting. So is your actual life.`,
+              2: `Fictional characters just got ${fmtHM(usedMin)} of your prime energy today.`,
+              3: `Skip Intro takes two seconds. Skipping the binge apparently takes a miracle. Pace: ${annualDays} days/year gone.`
+            },
+            reddit: {
+              soft: `${fmtHM(overMin)} over on Reddit. Enough comment threads for today.`,
+              1: `${fmtHM(usedMin)} reading strangers argue online. Nobody awarded you a trophy.`,
+              2: `You traded ${fmtHM(usedMin)} of focus for hot takes from people you'll never meet.`,
+              3: `At this rate you hand Reddit threads ${annualDays} days/year. Your real goals got zero minutes.`
+            },
+            twitter: {
+              soft: `${fmtHM(overMin)} over your X / Twitter limit. Take a breather from the timeline.`,
+              1: `Doomscrolling breaking news didn't solve anything—it just broke your focus.`,
+              2: `${fmtHM(usedMin)} spent refreshing outrage loops that you'll forget by tomorrow.`,
+              3: `That timeline is charging you ${annualDays} days/year rent in exchange for nothing.`
+            },
+            generic: {
+              soft: `You're ${fmtHM(overMin)} past your daily wasted-time limit. Consider winding down.`,
+              1: `You said five minutes. Your usage history says otherwise.`,
+              2: `${fmtHM(today.wastedMin)} vanished into distracting apps today. Your productive apps deserved that window.`,
+              3: `Critical wake-up call: at today's pace, you are torching ${annualDays} full days every year on zero-return apps.`
+            }
+          };
+
+          const key = worstAppOver && lines[worstAppOver.app.id] ? worstAppOver.app.id : 'generic';
+          const text = tone === 'soft' ? lines[key].soft : lines[key][tier];
+
+          return {
+            tier,
+            title: tone === 'soft' ? 'Gentle Reminder' : (tier === 3 ? 'Tier 3 · Critical' : tier === 2 ? 'Tier 2 · Harsh' : 'Tier 1 · Over'),
+            appName,
+            text,
+            overMin,
+            annualDays
+          };
+        }
+      };
+
+      /* =========================================================
+         PERSISTENCE & SYNC HELPERS
+         ========================================================= */
+      function markDirtyAndSave() {
+        STATE.sync.pendingCount = (STATE.sync.pendingCount || 0) + 1;
+        STORAGE.save('app_state', STATE);
+      }
+
+      /* =========================================================
+         UI HELPERS: TOAST, SHEET, THEME, ANIMATED COUNTER
+         ========================================================= */
+      let toastTimer = null;
+      function toast(msg) {
+        const el = document.getElementById('toast');
+        if (!el) return;
+        el.textContent = msg;
+        el.classList.add('show');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
+      }
+
+      function openSheet(html) {
+        const bd = document.getElementById('sheet-backdrop');
+        const body = document.getElementById('sheet-content');
+        body.innerHTML = `<div class="sheet-handle"></div>${html}`;
+        bd.classList.add('open');
+      }
+
+      function closeSheet() {
+        document.getElementById('sheet-backdrop').classList.remove('open');
+      }
+
+      function applyTheme() {
+        const pref = STATE.settings.theme || 'system';
+        let effective = pref;
+        if (pref === 'system') {
+          effective = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        }
+        document.documentElement.setAttribute('data-theme', effective);
+        const btn = document.getElementById('btn-theme-quick');
+        if (btn) {
+          btn.innerHTML = effective === 'dark'
+            ? '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>'
+            : '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>';
+        }
+      }
+
+      function animateValue(el, targetVal, formatter, duration = 460) {
+        if (!el) return;
+        const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if (reduced) { el.textContent = formatter(targetVal); return; }
+        const start = performance.now();
+        const step = (now) => {
+          const p = Math.min(1, (now - start) / duration);
+          const eased = 1 - Math.pow(1 - p, 3);
+          el.textContent = formatter(targetVal * eased);
+          if (p < 1) requestAnimationFrame(step);
+        };
+        requestAnimationFrame(step);
+      }
+
+      function appIconHTML(app, size = 40) {
+        return `<div class="app-icon" style="width:${size}px;height:${size}px;background:${app.color};">${APP_ICONS[app.id] || APP_ICONS.chrome}</div>`;
+      }
+
+      /* =========================================================
+         TAB 1: HOME DASHBOARD
+         ========================================================= */
+      function moreButtonLabel() {
+        if (UI.homeRange === 'quarter') return '90d ▾';
+        if (UI.homeRange === 'year') return 'Year ▾';
+        if (UI.homeRange === 'all') return 'All ▾';
+        if (UI.homeRange === 'custom') return 'Custom ▾';
+        return 'More ▾';
+      }
+
+      function renderHome() {
+        const el = document.getElementById('screen-home');
+        const keys = CALC.getRangeKeys('today');
+        const s = CALC.aggregateKeys(keys);
+        const totalSafe = Math.max(1, s.totalMin);
+        const pPct = (s.prodMin / totalSafe) * 100;
+        const nPct = (s.neutralMin / totalSafe) * 100;
+        const wPct = (s.wastedMin / totalSafe) * 100;
+
+        // Pure SVG Donut geometry
+        const r = 52;
+        const C = 2 * Math.PI * r;
+        const pLen = (s.prodMin / totalSafe) * C;
+        const nLen = (s.neutralMin / totalSafe) * C;
+        const wLen = (s.wastedMin / totalSafe) * C;
+        const activeSlice = UI.homeDonutSlice;
+        const centerLabel = activeSlice === 'productive' ? 'Productive'
+          : activeSlice === 'neutral' ? 'Neutral'
+          : activeSlice === 'wasted' ? 'Wasted'
+          : 'Total';
+        const centerVal = activeSlice === 'productive' ? s.prodMin
+          : activeSlice === 'neutral' ? s.neutralMin
+          : activeSlice === 'wasted' ? s.wastedMin
+          : s.totalMin;
+        const centerColor = activeSlice === 'productive' ? 'var(--prod-bar)'
+          : activeSlice === 'neutral' ? 'var(--neutral-bar)'
+          : activeSlice === 'wasted' ? 'var(--wasted-bar)'
+          : 'var(--text)';
+
+        const limitTotal = STATE.settings.dailyWastedLimitMin * s.daysCount;
+        const remain = limitTotal - s.wastedMin;
+        const limitRatio = limitTotal > 0 ? Math.min(100, (s.wastedMin / limitTotal) * 100) : 0;
+        const limitColor = remain < 0 ? 'var(--danger)' : limitRatio >= 85 ? 'var(--orange)' : limitRatio >= 60 ? 'var(--warn)' : 'var(--ok)';
+
+        const roast = CALC.getRoast();
+        const roastHTML = roast ? `
+          <div class="roast-card roast-tier-${roast.tier}">
+            <div style="flex:1;min-width:0;">
+              <div class="roast-badge" style="background:rgba(0,0,0,0.06);">
+                ${roast.tier === 3 ? '<span class="pulse-dot"></span>' : ''}
+                ${esc(roast.title)} · ${esc(roast.appName)}
+              </div>
+              <div style="font-size:13px;font-weight:600;line-height:1.42;">${esc(roast.text)}</div>
+            </div>
+            <button class="btn btn-sm" id="btn-next-roast" title="Another roast">↻</button>
+          </div>
+        ` : '';
+
+        // 24-hour timeline
+        const maxHr = Math.max(1, ...STATE.todayHourly.map((h) => h.min));
+        const selHr = STATE.todayHourly[UI.selectedHour] || { min: 0, appId: 'chrome' };
+        const selApp = CALC.getAppMap()[selHr.appId] || STATE.apps[0];
+
+        el.innerHTML = `<div class="stagger">
+          <!-- Hero Overview Card (Today + Interactive Donut Chart) -->
+          <div class="card">
+            <div class="card-head" style="margin-bottom:2px;">
+              <span class="eyebrow">Today's Screen Time</span>
+              <span class="tiny">${Math.round(wPct)}% wasted</span>
+            </div>
+            <div class="muted">Total screen time ≠ wasted time</div>
+
+            <div class="home-donut-wrap">
+              <svg class="home-donut-svg" viewBox="0 0 144 144" aria-label="Today's screen time donut chart">
+                <circle cx="72" cy="72" r="${r}" fill="none" stroke="var(--surface-muted)" stroke-width="15" />
+                <circle class="home-donut-slice ${activeSlice === 'productive' ? 'active' : ''}" data-dslice="productive" cx="72" cy="72" r="${r}" fill="none" stroke="var(--prod-bar)" stroke-width="15" stroke-dasharray="${pLen.toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 72 72)" opacity="${activeSlice && activeSlice !== 'productive' ? '0.45' : '1'}">
+                  <title>Productive: ${fmtHM(s.prodMin)} (${Math.round(pPct)}%)</title>
+                </circle>
+                <circle class="home-donut-slice ${activeSlice === 'neutral' ? 'active' : ''}" data-dslice="neutral" cx="72" cy="72" r="${r}" fill="none" stroke="var(--neutral-bar)" stroke-width="15" stroke-dasharray="${nLen.toFixed(1)} ${C.toFixed(1)}" stroke-dashoffset="-${pLen.toFixed(1)}" transform="rotate(-90 72 72)" opacity="${activeSlice && activeSlice !== 'neutral' ? '0.45' : '1'}">
+                  <title>Neutral: ${fmtHM(s.neutralMin)} (${Math.round(nPct)}%)</title>
+                </circle>
+                <circle class="home-donut-slice ${activeSlice === 'wasted' ? 'active' : ''}" data-dslice="wasted" cx="72" cy="72" r="${r}" fill="none" stroke="var(--wasted-bar)" stroke-width="15" stroke-dasharray="${wLen.toFixed(1)} ${C.toFixed(1)}" stroke-dashoffset="-${(pLen + nLen).toFixed(1)}" transform="rotate(-90 72 72)" opacity="${activeSlice && activeSlice !== 'wasted' ? '0.45' : '1'}">
+                  <title>Wasted: ${fmtHM(s.wastedMin)} (${Math.round(wPct)}%)</title>
+                </circle>
+                <text x="72" y="67" text-anchor="middle" fill="${centerColor}" font-size="16" font-weight="800" id="home-hero-val">${fmtHM(centerVal)}</text>
+                <text x="72" y="83" text-anchor="middle" fill="var(--text-2)" font-size="10" font-weight="600">${centerLabel}</text>
+              </svg>
+
+              <div class="home-donut-legend">
+                <div class="legend-item ${activeSlice === 'productive' ? 'active' : ''}" data-dslice="productive">
+                  <div class="legend-label"><span class="dot" style="background:var(--prod-bar);"></span>Productive · ${Math.round(pPct)}%</div>
+                  <div class="legend-val">${fmtHM(s.prodMin)}</div>
+                </div>
+                <div class="legend-item ${activeSlice === 'neutral' ? 'active' : ''}" data-dslice="neutral">
+                  <div class="legend-label"><span class="dot" style="background:var(--neutral-bar);"></span>Neutral · ${Math.round(nPct)}%</div>
+                  <div class="legend-val">${fmtHM(s.neutralMin)}</div>
+                </div>
+                <div class="legend-item ${activeSlice === 'wasted' ? 'active' : ''}" data-dslice="wasted">
+                  <div class="legend-label"><span class="dot" style="background:var(--wasted-bar);"></span>Wasted · ${Math.round(wPct)}%</div>
+                  <div class="legend-val" style="color:var(--danger);">${fmtHM(s.wastedMin)}</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- KPI Pair -->
+          <div class="kpi-grid">
+            <div class="kpi-card">
+              <div class="eyebrow">Phone Unlocks</div>
+              <div class="kpi-val" id="home-unlocks-val">${s.unlocks.toLocaleString()}</div>
+              <div class="tiny">${Math.round(s.unlocks / s.daysCount)} avg / day</div>
+            </div>
+            <div class="kpi-card">
+              <div class="eyebrow">Wasted Limit</div>
+              <div class="kpi-val" style="color:${remain < 0 ? 'var(--danger)' : 'var(--text)'};">${remain < 0 ? '+' + fmtHM(-remain) : fmtHM(remain)}</div>
+              <div class="tiny">${remain < 0 ? 'Over limit' : 'Remaining'} · Cap ${fmtHM(limitTotal)}</div>
+              <div class="progress-track">
+                <div class="progress-fill" style="width:${limitRatio.toFixed(1)}%;background:${limitColor};"></div>
+              </div>
+            </div>
+          </div>
+
+          ${roastHTML}
+
+          <!-- 24-Hour Timeline -->
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <div class="section-title">24-Hour Timeline</div>
+                <div class="tiny">Today's active, inactive & peak hours</div>
+              </div>
+              <span class="tiny">Tap a bar</span>
+            </div>
+            <div class="timeline-bars" id="home-timeline">
+              ${STATE.todayHourly.map((h, i) => {
+                const pct = Math.max(4, (h.min / maxHr) * 100);
+                const app = CALC.getAppMap()[h.appId];
+                const isPeak = h.min >= maxHr * 0.78;
+                const col = app && app.classification === 'wasted' ? 'var(--wasted-bar)'
+                  : app && app.classification === 'productive' ? 'var(--prod-bar)'
+                  : isPeak ? 'var(--orange)' : 'var(--neutral-bar)';
+                return `<div class="tl-col ${i === UI.selectedHour ? 'selected' : ''}" data-hour="${i}" title="${fmtHourLabel(i)}: ${fmtHM(h.min)}">
+                  <div class="tl-bar" style="height:${pct.toFixed(1)}%;background:${col};animation-delay:${i * 12}ms;"></div>
+                </div>`;
+              }).join('')}
+            </div>
+            <div class="tl-axis"><span>12a</span><span>6a</span><span>12p</span><span>6p</span><span>11p</span></div>
+            <div class="tl-detail">
+              <span><strong>${fmtHourLabel(UI.selectedHour)} – ${fmtHourLabel(UI.selectedHour + 1)}</strong> · ${fmtHM(selHr.min)} active</span>
+              <span class="tiny" style="font-weight:700;color:${selApp.color};">Top: ${esc(selApp.name)}</span>
+            </div>
+          </div>
+
+          <!-- Top Apps -->
+          <div class="card">
+            <div class="card-head">
+              <div class="section-title">Top Apps</div>
+              <button class="tiny" style="color:var(--accent-teal);font-weight:700;" data-jump="apps">Manage →</button>
+            </div>
+            <div>
+              ${s.appList.slice(0, 5).map(({ app, min, opens }) => `
+                <div class="app-row clickable" data-open-app="${app.id}">
+                  ${appIconHTML(app, 38)}
+                  <div class="app-meta">
+                    <div class="app-name">${esc(app.name)}</div>
+                    <div class="app-sub" style="text-transform:capitalize;">${app.classification} · ${opens} opens</div>
+                  </div>
+                  <div class="app-time" style="color:${app.classification === 'wasted' ? 'var(--danger)' : 'var(--text)'};">${fmtHM(min)}</div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        </div>`;
+
+        animateValue(document.getElementById('home-unlocks-val'), s.unlocks, (v) => Math.round(v).toLocaleString());
+
+        el.querySelectorAll('[data-dslice]').forEach((node) => {
+          node.addEventListener('click', () => {
+            const slice = node.dataset.dslice;
+            UI.homeDonutSlice = UI.homeDonutSlice === slice ? null : slice;
+            renderHome();
+          });
+        });
+
+        document.getElementById('btn-next-roast')?.addEventListener('click', () => {
+          UI.roastSeed++;
+          renderHome();
+        });
+
+        el.querySelectorAll('[data-hour]').forEach((c) => {
+          c.addEventListener('click', () => {
+            UI.selectedHour = Number(c.dataset.hour);
+            renderHome();
+          });
+        });
+
+        el.querySelectorAll('[data-open-app]').forEach((r) => {
+          r.addEventListener('click', () => openAppDetailSheet(r.dataset.openApp));
+        });
+        el.querySelector('[data-jump="apps"]')?.addEventListener('click', () => switchTab('apps'));
+      }
+
+      function openMoreRangesSheet() {
+        const q = CALC.aggregateKeys(CALC.getRangeKeys('quarter'));
+        const y = CALC.aggregateKeys(CALC.getRangeKeys('year'));
+        const a = CALC.aggregateKeys(CALC.getRangeKeys('all'));
+        const keys = CALC.sortedKeys();
+        const defStart = UI.customStart || keys[Math.max(0, keys.length - 14)] || '';
+        const defEnd = UI.customEnd || keys[keys.length - 1] || '';
+
+        openSheet(`
+          <div class="section-title" style="margin-bottom:4px;">More Date Ranges</div>
+          <div class="muted" style="margin-bottom:14px;">Preview totals from your usage history</div>
+
+          <button class="sheet-option ${UI.homeRange === 'quarter' ? 'active' : ''}" data-pick-range="quarter">
+            <div><div style="font-weight:750;">Last 90 Days (Quarter)</div><div class="tiny">Wasted: ${fmtHM(q.wastedMin)}</div></div>
+            <div style="font-weight:800;">${fmtHM(q.totalMin)}</div>
+          </button>
+
+          <button class="sheet-option ${UI.homeRange === 'year' ? 'active' : ''}" data-pick-range="year">
+            <div><div style="font-weight:750;">Last 12 Months (Year)</div><div class="tiny">Wasted: ${fmtHM(y.wastedMin)}</div></div>
+            <div style="font-weight:800;">${fmtHM(y.totalMin)}</div>
+          </button>
+
+          <button class="sheet-option ${UI.homeRange === 'all' ? 'active' : ''}" data-pick-range="all">
+            <div><div style="font-weight:750;">All Time (${a.daysCount} days)</div><div class="tiny">Wasted: ${fmtHM(a.wastedMin)}</div></div>
+            <div style="font-weight:800;">${fmtHM(a.totalMin)}</div>
+          </button>
+
+          <div class="card card-tight" style="margin-top:10px;background:var(--surface-muted);box-shadow:none;">
+            <div style="font-weight:750;font-size:13.5px;margin-bottom:8px;">Custom Date Range</div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px;">
+              <div><div class="tiny" style="margin-bottom:3px;">Start</div><input type="date" id="cs-start" value="${defStart}" /></div>
+              <div><div class="tiny" style="margin-bottom:3px;">End</div><input type="date" id="cs-end" value="${defEnd}" /></div>
+            </div>
+            <button class="btn btn-primary" style="width:100%;" id="btn-apply-custom">Apply Custom Range</button>
+          </div>
+        `);
+
+        document.querySelectorAll('[data-pick-range]').forEach((b) => {
+          b.addEventListener('click', () => {
+            UI.homeRange = b.dataset.pickRange;
+            closeSheet();
+            renderHome();
+          });
+        });
+
+        document.getElementById('btn-apply-custom')?.addEventListener('click', () => {
+          const s = document.getElementById('cs-start').value;
+          const e = document.getElementById('cs-end').value;
+          if (!s || !e) return toast('Pick both start and end dates');
+          UI.customStart = s;
+          UI.customEnd = e;
+          UI.homeRange = 'custom';
+          closeSheet();
+          renderHome();
+        });
+      }
+
+      /* =========================================================
+         APP DETAIL BOTTOM SHEET
+         ========================================================= */
+      function openAppDetailSheet(appId) {
+        const app = CALC.getAppMap()[appId];
+        if (!app) return;
+        const allKeys = CALC.sortedKeys();
+        const rows = allKeys.map((k) => {
+          const [y, m, d] = k.split('-').map(Number);
+          const dt = new Date(y, m - 1, d);
+          const monthShort = dt.toLocaleDateString('en-US', { month: 'short' });
+          return {
+            k,
+            day: d,
+            isFirst: d === 1,
+            monthShort,
+            fullLabel: dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
+            min: STATE.records[k]?.apps?.[appId] || 0
+          };
+        });
+        const maxM = Math.max(1, ...rows.map((r) => r.min));
+        const total7 = rows.slice(-7).reduce((a, b) => a + b.min, 0);
+        let selectedIdx = Math.max(0, rows.length - 1);
+
+        openSheet(`
+          <div style="display:flex;align-items:center;gap:12px;margin-bottom:14px;">
+            ${appIconHTML(app, 48)}
+            <div style="flex:1;min-width:0;">
+              <div style="font-size:18px;font-weight:800;">${esc(app.name)}</div>
+              <div class="tiny">${esc(app.pkg)}</div>
+            </div>
+            <button class="btn btn-sm" id="sheet-pin-btn">${app.pinned ? 'Pinned ●' : 'Pin PiP'}</button>
+          </div>
+
+          <div class="kpi-grid" style="margin-bottom:12px;">
+            <div class="kpi-card" style="box-shadow:none;background:var(--surface-muted);">
+              <div class="eyebrow">Last 7 Days</div>
+              <div class="kpi-val">${fmtHM(total7)}</div>
+            </div>
+            <div class="kpi-card" style="box-shadow:none;background:var(--surface-muted);">
+              <div class="eyebrow">Daily Avg</div>
+              <div class="kpi-val">${fmtHM(total7 / 7)}</div>
+            </div>
+          </div>
+
+          <div class="card-head" style="margin-bottom:6px;">
+            <span class="eyebrow">Usage History · Swipe & Pinch</span>
+            <div class="app-hist-controls">
+              <button type="button" class="app-hist-zbtn" id="detail-zoom-out" aria-label="Zoom out">−</button>
+              <button type="button" class="app-hist-zbtn" id="detail-zoom-reset" title="Reset to 7-day view">7d</button>
+              <button type="button" class="app-hist-zbtn" id="detail-zoom-in" aria-label="Zoom in">+</button>
+            </div>
+          </div>
+          <div class="app-hist-scroller" id="detail-hist-scroller">
+            <div class="app-hist-track zoom-normal" id="detail-hist-track">
+              ${rows.map((r, i) => {
+                const m3 = (r.day === 4 || r.day === 7 || r.day === 10 || r.day === 13 || r.day === 16 || r.day === 19 || r.day === 22 || r.day === 25 || r.day === 28) ? '1' : '0';
+                const m7 = (r.day === 8 || r.day === 15 || r.day === 22) ? '1' : '0';
+                return `<div class="app-hist-col ${i === selectedIdx ? 'selected' : ''}" data-idx="${i}" data-first="${r.isFirst ? '1' : '0'}" data-m3="${m3}" data-m7="${m7}" title="${r.fullLabel}: ${fmtHM(r.min)}">
+                  <div class="app-hist-bar-wrap">
+                    <div class="app-hist-val">${r.min > 0 ? fmtHM(r.min) : ''}</div>
+                    <div class="app-hist-bar" style="height:${Math.max(4, (r.min / maxM) * 82).toFixed(1)}%;background:${app.color};"></div>
+                  </div>
+                  <span class="app-hist-lbl">${r.isFirst ? `${r.monthShort} 1` : r.day}</span>
+                </div>`;
+              }).join('')}
+            </div>
+          </div>
+          <div class="app-hist-meta">
+            <span id="detail-hist-sel" style="font-weight:750;"></span>
+            <span class="tiny" id="detail-hist-range"></span>
+          </div>
+
+          <div style="margin-bottom:14px;">
+            <div class="eyebrow" style="margin-bottom:6px;">Classification</div>
+            <div class="cls-seg" style="width:100%;display:grid;grid-template-columns:repeat(3,1fr);">
+              ${['productive', 'neutral', 'wasted'].map((c) => `
+                <button class="cls-btn ${app.classification === c ? 'active ' + c : ''}" style="padding:9px;font-size:12px;text-transform:capitalize;" data-detail-cls="${c}">${c}</button>
+              `).join('')}
+            </div>
+          </div>
+
+          <div>
+            <div class="card-head" style="margin-bottom:4px;">
+              <span class="eyebrow">Daily Limit</span>
+              <strong id="detail-lim-val">${app.limitMin > 0 ? fmtHM(app.limitMin) : 'No limit'}</strong>
+            </div>
+            <input type="range" id="detail-lim-range" min="0" max="180" step="5" value="${app.limitMin || 0}" />
+          </div>
+        `);
+
+        // Wire horizontal swipe scroll, pinch zoom, wheel zoom, mouse drag & bar selection
+        const scroller = document.getElementById('detail-hist-scroller');
+        const track = document.getElementById('detail-hist-track');
+        const selEl = document.getElementById('detail-hist-sel');
+        const rangeEl = document.getElementById('detail-hist-range');
+        const resetBtn = document.getElementById('detail-zoom-reset');
+
+        if (scroller && track && rows.length) {
+          const getViewW = () => Math.max(220, scroller.clientWidth || Math.min(window.innerWidth - 36, 484));
+          const viewW0 = getViewW();
+          const defaultStep = Math.max(36, Math.min(72, viewW0 / 7));
+          const minStep = Math.max(6, viewW0 / 90);
+          const maxStep = Math.max(76, viewW0 / 3);
+          let step = defaultStep;
+          let dragMoved = false;
+
+          const updateSelectedUI = () => {
+            const r = rows[selectedIdx];
+            if (selEl && r) selEl.innerHTML = `${esc(r.fullLabel)} · <span style="color:${app.color};">${fmtHM(r.min)}</span>`;
+            track.querySelectorAll('.app-hist-col.selected').forEach((n) => n.classList.remove('selected'));
+            track.querySelector(`.app-hist-col[data-idx="${selectedIdx}"]`)?.classList.add('selected');
+          };
+
+          const updateVisibleRange = () => {
+            const vw = getViewW();
+            const firstIdx = Math.max(0, Math.min(rows.length - 1, Math.floor(scroller.scrollLeft / step)));
+            const lastIdx = Math.max(firstIdx, Math.min(rows.length - 1, Math.floor((scroller.scrollLeft + vw - 1) / step)));
+            if (rangeEl) {
+              rangeEl.textContent = `${rows[firstIdx].monthShort} ${rows[firstIdx].day} – ${rows[lastIdx].monthShort} ${rows[lastIdx].day}`;
+            }
+            if (resetBtn) {
+              resetBtn.textContent = `${Math.max(1, Math.round(vw / step))}d`;
+            }
+          };
+
+          const applyStep = (nextStep, focalX = null, focalRatio = null) => {
+            step = Math.max(minStep, Math.min(maxStep, nextStep));
+            const gap = step < 10 ? 0.5 : step < 18 ? 1.5 : step < 34 ? 2.5 : 3.5;
+            track.style.setProperty('--day-step', `${step.toFixed(2)}px`);
+            track.style.setProperty('--day-gap', `${gap}px`);
+            track.style.setProperty('--bar-rad', step < 12 ? '2px' : '5px');
+            track.className = 'app-hist-track ' + (
+              step >= 54 ? 'zoom-wide' :
+              step >= 30 ? 'zoom-normal' :
+              step >= 16 ? 'zoom-mid' :
+              step >= 9 ? 'zoom-compact' : 'zoom-dense'
+            );
+            if (focalX !== null && focalRatio !== null) {
+              scroller.scrollLeft = Math.max(0, focalRatio * (step * rows.length) - focalX);
+            }
+            updateVisibleRange();
+          };
+
+          // Initial 7-day view aligned to the latest day (Today)
+          applyStep(defaultStep);
+          scroller.scrollLeft = Math.max(0, step * rows.length - viewW0);
+          updateSelectedUI();
+          updateVisibleRange();
+          requestAnimationFrame(() => {
+            scroller.scrollLeft = Math.max(0, step * rows.length - getViewW());
+            updateVisibleRange();
+          });
+
+          // Throttled scroll range updater
+          let scrollRaf = null;
+          scroller.addEventListener('scroll', () => {
+            if (scrollRaf) return;
+            scrollRaf = requestAnimationFrame(() => {
+              scrollRaf = null;
+              updateVisibleRange();
+            });
+          }, { passive: true });
+
+          // Two-finger touch pinch zoom (anchored between fingers)
+          let pinchDist0 = 0;
+          let pinchStep0 = step;
+          let pinchRatio0 = 1;
+
+          scroller.addEventListener('touchstart', (e) => {
+            if (e.touches.length === 2) {
+              const t0 = e.touches[0], t1 = e.touches[1];
+              pinchDist0 = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
+              pinchStep0 = step;
+              const rect = scroller.getBoundingClientRect();
+              const midX = (t0.clientX + t1.clientX) / 2 - rect.left;
+              pinchRatio0 = (scroller.scrollLeft + midX) / Math.max(1, step * rows.length);
+            }
+          }, { passive: true });
+
+          scroller.addEventListener('touchmove', (e) => {
+            if (e.touches.length === 2 && pinchDist0 > 0) {
+              e.preventDefault();
+              const t0 = e.touches[0], t1 = e.touches[1];
+              const dist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
+              const rect = scroller.getBoundingClientRect();
+              const midX = (t0.clientX + t1.clientX) / 2 - rect.left;
+              applyStep(pinchStep0 * (dist / pinchDist0), midX, pinchRatio0);
+            }
+          }, { passive: false });
+
+          const endPinch = (e) => {
+            if (e.touches.length < 2) pinchDist0 = 0;
+          };
+          scroller.addEventListener('touchend', endPinch, { passive: true });
+          scroller.addEventListener('touchcancel', endPinch, { passive: true });
+
+          // Trackpad / Ctrl+Wheel zoom
+          scroller.addEventListener('wheel', (e) => {
+            if (e.ctrlKey || e.metaKey) {
+              e.preventDefault();
+              const rect = scroller.getBoundingClientRect();
+              const midX = e.clientX - rect.left;
+              const ratio = (scroller.scrollLeft + midX) / Math.max(1, step * rows.length);
+              applyStep(step * Math.exp(-e.deltaY * 0.008), midX, ratio);
+            }
+          }, { passive: false });
+
+          // Desktop mouse drag-to-scroll (touch uses native momentum swipe)
+          let mouseDown = false, startX = 0, startScroll = 0;
+          scroller.addEventListener('pointerdown', (e) => {
+            if (e.pointerType !== 'mouse') return;
+            mouseDown = true;
+            dragMoved = false;
+            startX = e.clientX;
+            startScroll = scroller.scrollLeft;
+            scroller.classList.add('dragging');
+          });
+          window.addEventListener('pointermove', (e) => {
+            if (!mouseDown) return;
+            const dx = e.clientX - startX;
+            if (Math.abs(dx) > 4) dragMoved = true;
+            scroller.scrollLeft = startScroll - dx;
+          });
+          window.addEventListener('pointerup', () => {
+            if (!mouseDown) return;
+            mouseDown = false;
+            scroller.classList.remove('dragging');
+          });
+
+          // Tap any bar to inspect that day
+          track.addEventListener('click', (e) => {
+            if (dragMoved) { dragMoved = false; return; }
+            const col = e.target.closest('.app-hist-col');
+            if (!col) return;
+            selectedIdx = Number(col.dataset.idx);
+            updateSelectedUI();
+          });
+
+          // Compact − / 7d / + controls
+          const zoomByCenter = (factor) => {
+            const vw = getViewW();
+            const midX = vw / 2;
+            const ratio = (scroller.scrollLeft + midX) / Math.max(1, step * rows.length);
+            applyStep(step * factor, midX, ratio);
+          };
+          document.getElementById('detail-zoom-in')?.addEventListener('click', () => zoomByCenter(1.38));
+          document.getElementById('detail-zoom-out')?.addEventListener('click', () => zoomByCenter(1 / 1.38));
+          resetBtn?.addEventListener('click', () => {
+            const vw = getViewW();
+            applyStep(defaultStep);
+            scroller.scrollLeft = Math.max(0, step * rows.length - vw);
+            updateVisibleRange();
+          });
+        }
+
+        document.getElementById('sheet-pin-btn')?.addEventListener('click', (e) => {
+          app.pinned = !app.pinned;
+          e.currentTarget.textContent = app.pinned ? 'Pinned ●' : 'Pin PiP';
+          markDirtyAndSave();
+          renderCapsule();
+          toast(app.pinned ? `${app.name} pinned to Floating Capsule` : `${app.name} unpinned`);
+        });
+
+        document.querySelectorAll('[data-detail-cls]').forEach((b) => {
+          b.addEventListener('click', () => {
+            app.classification = b.dataset.detailCls;
+            markDirtyAndSave();
+            openAppDetailSheet(appId);
+            refreshActiveViews();
+            toast(`${app.name} set to ${app.classification}`);
+          });
+        });
+
+        document.getElementById('detail-lim-range')?.addEventListener('input', (e) => {
+          const val = Number(e.target.value);
+          app.limitMin = val;
+          document.getElementById('detail-lim-val').textContent = val > 0 ? fmtHM(val) : 'No limit';
+          renderCapsule();
+        });
+        document.getElementById('detail-lim-range')?.addEventListener('change', () => {
+          markDirtyAndSave();
+          refreshActiveViews();
+        });
+      }
+
+      /* =========================================================
+         TAB 2: ANALYTICS & "TIME YOU VANISHED" REGRET CALCULATOR
+         ========================================================= */
+      function analyticsMoreLabel() {
+        if (UI.analyticsRange === 'quarter') return '90d ▾';
+        if (UI.analyticsRange === 'year') return 'Year ▾';
+        if (UI.analyticsRange === 'all') return 'All ▾';
+        if (UI.analyticsRange === 'custom') return 'Custom ▾';
+        return 'More ▾';
+      }
+
+      function renderAnalytics() {
+        const el = document.getElementById('screen-analytics');
+        const stats = CALC.aggregateKeys(CALC.getRangeKeys(UI.analyticsRange, UI.analyticsCustomStart, UI.analyticsCustomEnd));
+        const rToday = CALC.aggregateKeys(CALC.getRangeKeys('today'));
+        const rWeek = CALC.aggregateKeys(CALC.getRangeKeys('week'));
+        const rMonth = CALC.aggregateKeys(CALC.getRangeKeys('month'));
+        const rYear = CALC.aggregateKeys(CALC.getRangeKeys('year'));
+        const rAll = CALC.aggregateKeys(CALC.getRangeKeys('all'));
+        const trend = CALC.monthlyTrend(12);
+
+        // Donut geometry
+        const tot = Math.max(1, stats.totalMin);
+        const C = 2 * Math.PI * 44;
+        const pLen = (stats.prodMin / tot) * C;
+        const nLen = (stats.neutralMin / tot) * C;
+        const wLen = (stats.wastedMin / tot) * C;
+
+        // Bar series
+        const barSeries = stats.daily.slice(-14);
+        const maxBar = Math.max(1, ...barSeries.map((d) => d.totalMin));
+
+        // Trend polyline
+        const maxTrend = Math.max(1, ...trend.map((m) => m.total));
+        const tw = 300, th = 100;
+        const ptsTotal = trend.map((m, i) => `${((i / Math.max(1, trend.length - 1)) * tw).toFixed(1)},${(th - (m.total / maxTrend) * (th - 14)).toFixed(1)}`).join(' ');
+        const ptsWasted = trend.map((m, i) => `${((i / Math.max(1, trend.length - 1)) * tw).toFixed(1)},${(th - (m.wasted / maxTrend) * (th - 14)).toFixed(1)}`).join(' ');
+        const ptsProd = trend.map((m, i) => `${((i / Math.max(1, trend.length - 1)) * tw).toFixed(1)},${(th - (m.prod / maxTrend) * (th - 14)).toFixed(1)}`).join(' ');
+
+        const wastedPct = Math.round((rYear.wastedMin / Math.max(1, rYear.totalMin)) * 100);
+        const isMoreActive = ['quarter', 'year', 'all', 'custom'].includes(UI.analyticsRange);
+
+        // Wrapped 1-month (30-day) unlock gate
+        const daysTracked = UI.wrappedDaysOverride !== null ? UI.wrappedDaysOverride : rAll.daysCount;
+        const wrappedUnlocked = daysTracked >= 30;
+        const lockDaysLeft = Math.max(0, 30 - daysTracked);
+        const lockPct = Math.min(100, Math.round((daysTracked / 30) * 100));
+        const nowDate = new Date();
+        const curMonthName = nowDate.toLocaleDateString('en-US', { month: 'long' });
+        const curYearNum = nowDate.getFullYear();
+
+        el.innerHTML = `<div class="stagger">
+          <div class="seg-bar">
+            <button class="seg-btn ${UI.analyticsRange === 'today' ? 'active' : ''}" data-arange="today">Today</button>
+            <button class="seg-btn ${UI.analyticsRange === 'week' ? 'active' : ''}" data-arange="week">Week</button>
+            <button class="seg-btn ${UI.analyticsRange === 'month' ? 'active' : ''}" data-arange="month">Month</button>
+            <button class="seg-btn ${isMoreActive ? 'active' : ''}" id="btn-analytics-more">${analyticsMoreLabel()}</button>
+          </div>
+
+          <!-- TIME YOU VANISHED -->
+          <div class="regret-hero">
+            <div class="eyebrow" style="color:rgba(255,255,255,0.65);">Time You Vanished · This Year</div>
+            <div class="hero-metric" style="font-size:clamp(22px,6.4vw,30px);margin:6px 0;">${fmtDaysHM(rYear.wastedMin)}</div>
+            <div style="font-size:12.5px;color:rgba(255,255,255,0.78);line-height:1.45;">
+              That's ${Math.floor(rYear.wastedMin / 1440)} full days of your life. What exactly did you get in return?
+            </div>
+            <div class="regret-grid">
+              <div class="regret-cell"><div class="tiny" style="color:rgba(255,255,255,0.6);">Today</div><div style="font-weight:800;font-size:14px;">${fmtHM(rToday.wastedMin)}</div></div>
+              <div class="regret-cell"><div class="tiny" style="color:rgba(255,255,255,0.6);">This Week</div><div style="font-weight:800;font-size:14px;">${fmtHM(rWeek.wastedMin)}</div></div>
+              <div class="regret-cell"><div class="tiny" style="color:rgba(255,255,255,0.6);">This Month</div><div style="font-weight:800;font-size:14px;">${fmtHM(rMonth.wastedMin)}</div></div>
+              <div class="regret-cell"><div class="tiny" style="color:rgba(255,255,255,0.6);">Lifetime (${rAll.daysCount}d)</div><div style="font-weight:800;font-size:14px;">${fmtHM(rAll.wastedMin)}</div></div>
+            </div>
+            <div style="margin-top:11px;font-size:11.5px;color:rgba(255,255,255,0.72);display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;">
+              <span>Avg/day: <strong>${fmtHM(rYear.avgDailyWasted)}</strong></span>
+              <span>Most wasteful: <strong>${rYear.topWastedApp ? esc(rYear.topWastedApp.app.name) : 'None'}</strong></span>
+              <span>Estimate: <strong>${wastedPct}%</strong> wasted</span>
+            </div>
+          </div>
+
+          <!-- SPOTIFY-STYLE WRAPPED TILE (Unlocks after 1 month / 30 days) -->
+          <div class="wrapped-tile">
+            <svg class="wrapped-tile-bg" viewBox="0 0 400 220" preserveAspectRatio="none" aria-hidden="true">
+              <circle cx="345" cy="24" r="95" fill="#1ed760" opacity="0.22" />
+              <circle cx="48" cy="205" r="98" fill="#ff2e93" opacity="0.24" />
+              <path d="M-20 140 Q 110 70, 220 145 T 430 95" fill="none" stroke="#1ed760" stroke-width="26" opacity="0.10" stroke-linecap="round" />
+              <path d="M-10 45 Q 140 120, 260 40 T 420 120" fill="none" stroke="#ff6b2b" stroke-width="20" opacity="0.10" stroke-linecap="round" />
+            </svg>
+            <div class="wrapped-tile-inner">
+              <div class="card-head" style="margin-bottom:4px;">
+                <div>
+                  <div style="font-size:10.5px;font-weight:850;letter-spacing:0.12em;text-transform:uppercase;color:#1ed760;">REWIND WRAPPED</div>
+                  <div style="font-size:17px;font-weight:850;letter-spacing:-0.02em;margin-top:2px;">Your Screen Time Story</div>
+                </div>
+                <button type="button" class="wrapped-lock-pill ${wrappedUnlocked ? 'unlocked' : ''}" id="btn-toggle-wrapped-lock" title="Tap to preview 1-month lock state">
+                  ${wrappedUnlocked
+                    ? '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg><span>Unlocked · 1m+</span>'
+                    : `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg><span>${daysTracked}/30d Locked</span>`
+                  }
+                </button>
+              </div>
+              <div style="font-size:12px;color:rgba(255,255,255,0.72);">
+                ${wrappedUnlocked
+                  ? 'Tap a story below to play your Spotify-style recap.'
+                  : 'Unlocks automatically after 1 month (30 days) of app usage.'}
+              </div>
+
+              ${!wrappedUnlocked ? `
+                <div class="wrapped-lock-bar">
+                  <div style="display:flex;justify-content:space-between;font-size:11px;font-weight:700;margin-bottom:6px;">
+                    <span>1-Month Unlock Progress</span>
+                    <span style="color:#1ed760;">${lockDaysLeft} day${lockDaysLeft === 1 ? '' : 's'} left</span>
+                  </div>
+                  <div class="progress-track" style="margin-top:0;background:rgba(255,255,255,0.16);height:6px;">
+                    <div class="progress-fill" style="width:${lockPct}%;background:#1ed760;"></div>
+                  </div>
+                </div>
+              ` : ''}
+
+              <div class="wrapped-poster-grid">
+                <button type="button" class="wrapped-poster monthly ${wrappedUnlocked ? '' : 'locked'}" data-open-wrapped="monthly">
+                  <svg class="wrapped-poster-art" viewBox="0 0 100 100" aria-hidden="true">
+                    <circle cx="55" cy="55" r="42" fill="none" stroke="#fff" stroke-width="10" />
+                    <circle cx="55" cy="55" r="22" fill="none" stroke="#fff" stroke-width="8" />
+                  </svg>
+                  <div>
+                    <div style="font-size:10px;font-weight:850;letter-spacing:0.08em;text-transform:uppercase;opacity:0.88;">${esc(curMonthName)}</div>
+                    <div style="font-size:16px;font-weight:900;line-height:1.12;margin-top:3px;">Monthly<br/>Wrapped</div>
+                  </div>
+                  <div style="display:flex;align-items:flex-end;justify-content:space-between;gap:6px;margin-top:10px;">
+                    <span style="font-size:11px;font-weight:750;opacity:0.92;">${wrappedUnlocked ? fmtHM(rMonth.wastedMin) + ' lost' : 'Locked'}</span>
+                    <span class="wrapped-play-fab" aria-hidden="true">
+                      ${wrappedUnlocked
+                        ? '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>'
+                        : '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>'
+                      }
+                    </span>
+                  </div>
+                </button>
+
+                <button type="button" class="wrapped-poster annual ${wrappedUnlocked ? '' : 'locked'}" data-open-wrapped="annual">
+                  <svg class="wrapped-poster-art" viewBox="0 0 100 100" aria-hidden="true">
+                    <rect x="14" y="14" width="72" height="72" rx="18" fill="none" stroke="#fff" stroke-width="10" transform="rotate(18 50 50)" />
+                    <circle cx="50" cy="50" r="18" fill="#fff" />
+                  </svg>
+                  <div>
+                    <div style="font-size:10px;font-weight:850;letter-spacing:0.08em;text-transform:uppercase;opacity:0.88;">${curYearNum} Edition</div>
+                    <div style="font-size:16px;font-weight:900;line-height:1.12;margin-top:3px;">Annual<br/>Wrapped</div>
+                  </div>
+                  <div style="display:flex;align-items:flex-end;justify-content:space-between;gap:6px;margin-top:10px;">
+                    <span style="font-size:11px;font-weight:750;opacity:0.92;">${wrappedUnlocked ? fmtHM(rYear.wastedMin) + ' lost' : 'Locked'}</span>
+                    <span class="wrapped-play-fab" aria-hidden="true">
+                      ${wrappedUnlocked
+                        ? '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>'
+                        : '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>'
+                      }
+                    </span>
+                  </div>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Donut Breakdown -->
+          <div class="card">
+            <div class="section-title" style="margin-bottom:10px;">Classification Balance</div>
+            <div style="display:flex;align-items:center;gap:16px;">
+              <svg width="114" height="114" viewBox="0 0 114 114" style="flex-shrink:0;">
+                <circle cx="57" cy="57" r="44" fill="none" stroke="var(--surface-muted)" stroke-width="14" />
+                <circle cx="57" cy="57" r="44" fill="none" stroke="var(--prod-bar)" stroke-width="14" stroke-dasharray="${pLen.toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 57 57)" />
+                <circle cx="57" cy="57" r="44" fill="none" stroke="var(--neutral-bar)" stroke-width="14" stroke-dasharray="${nLen.toFixed(1)} ${C.toFixed(1)}" stroke-dashoffset="-${pLen.toFixed(1)}" transform="rotate(-90 57 57)" />
+                <circle cx="57" cy="57" r="44" fill="none" stroke="var(--wasted-bar)" stroke-width="14" stroke-dasharray="${wLen.toFixed(1)} ${C.toFixed(1)}" stroke-dashoffset="-${(pLen + nLen).toFixed(1)}" transform="rotate(-90 57 57)" />
+                <text x="57" y="54" text-anchor="middle" fill="var(--text)" font-size="13" font-weight="800">${Math.round((stats.wastedMin / tot) * 100)}%</text>
+                <text x="57" y="68" text-anchor="middle" fill="var(--text-2)" font-size="9">wasted</text>
+              </svg>
+              <div style="flex:1;display:grid;gap:7px;">
+                <div style="display:flex;justify-content:space-between;font-size:12.5px;"><span><span class="dot" style="display:inline-block;background:var(--prod-bar);margin-right:6px;"></span>Productive</span><strong>${fmtHM(stats.prodMin)}</strong></div>
+                <div style="display:flex;justify-content:space-between;font-size:12.5px;"><span><span class="dot" style="display:inline-block;background:var(--neutral-bar);margin-right:6px;"></span>Neutral</span><strong>${fmtHM(stats.neutralMin)}</strong></div>
+                <div style="display:flex;justify-content:space-between;font-size:12.5px;"><span><span class="dot" style="display:inline-block;background:var(--wasted-bar);margin-right:6px;"></span>Wasted</span><strong style="color:var(--danger);">${fmtHM(stats.wastedMin)}</strong></div>
+                <div class="tiny">Daily avg total: ${fmtHM(stats.avgDailyTotal)}</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Daily Bar Chart -->
+          <div class="card">
+            <div class="card-head">
+              <div class="section-title">Daily Usage Comparison</div>
+              <span class="tiny">Last ${barSeries.length} days</span>
+            </div>
+            <svg viewBox="0 0 320 112" width="100%" style="display:block;overflow:visible;">
+              ${barSeries.map((d, i) => {
+                const bw = 320 / Math.max(1, barSeries.length) - 5;
+                const x = i * (320 / barSeries.length) + 2.5;
+                const tht = Math.max(4, (d.totalMin / maxBar) * 86);
+                const wht = Math.max(0, (d.wastedMin / maxBar) * 86);
+                return `<g>
+                  <title>${d.key}: Total ${fmtHM(d.totalMin)}, Wasted ${fmtHM(d.wastedMin)}</title>
+                  <rect class="svg-bar" x="${x.toFixed(1)}" y="${(92 - tht).toFixed(1)}" width="${bw.toFixed(1)}" height="${tht.toFixed(1)}" rx="4" fill="var(--neutral-bar)" opacity="0.35" style="animation-delay:${i * 22}ms" />
+                  <rect class="svg-bar" x="${x.toFixed(1)}" y="${(92 - wht).toFixed(1)}" width="${bw.toFixed(1)}" height="${wht.toFixed(1)}" rx="4" fill="var(--wasted-bar)" style="animation-delay:${i * 22}ms" />
+                  ${i % 3 === 0 ? `<text x="${(x + bw / 2).toFixed(1)}" y="106" text-anchor="middle" fill="var(--text-3)" font-size="8.5">${d.key.slice(5)}</text>` : ''}
+                </g>`;
+              }).join('')}
+            </svg>
+          </div>
+
+          <!-- 12-Month Trend Line -->
+          <div class="card">
+            <div class="card-head">
+              <div class="section-title">12-Month Yearly Trend</div>
+              <span class="tiny">Total, Productive & Wasted</span>
+            </div>
+            <svg viewBox="0 0 ${tw} ${th + 10}" width="100%" style="display:block;">
+              <polyline class="svg-line" fill="none" stroke="var(--accent-blue)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" points="${ptsTotal}" />
+              <polyline class="svg-line" fill="none" stroke="var(--prod-bar)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" points="${ptsProd}" />
+              <polyline class="svg-line" fill="none" stroke="var(--wasted-bar)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" points="${ptsWasted}" />
+            </svg>
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-top:4px;" class="tiny">
+              <span>${trend[0]?.ym || ''}</span>
+              <span><span style="color:var(--accent-blue);">● Total</span> &nbsp;<span style="color:var(--prod-bar);">● Productive</span> &nbsp;<span style="color:var(--wasted-bar);">● Wasted</span></span>
+              <span>${trend[trend.length - 1]?.ym || ''}</span>
+            </div>
+          </div>
+
+          <!-- App Breakdown -->
+          <div class="card">
+            <div class="section-title" style="margin-bottom:8px;">App-Wise Breakdown</div>
+            ${stats.appList.map(({ app, min, opens }) => `
+              <div class="app-row clickable" data-open-app="${app.id}">
+                ${appIconHTML(app, 36)}
+                <div class="app-meta">
+                  <div class="app-name">${esc(app.name)}</div>
+                  <div class="app-sub" style="text-transform:capitalize;">${app.classification} · ${opens} opens</div>
+                </div>
+                <div class="app-time">${fmtHM(min)}</div>
+              </div>
+            `).join('')}
+          </div>
+        </div>`;
+
+        el.querySelectorAll('[data-arange]').forEach((b) => {
+          b.addEventListener('click', () => {
+            UI.analyticsRange = b.dataset.arange;
+            renderAnalytics();
+          });
+        });
+        document.getElementById('btn-analytics-more')?.addEventListener('click', openAnalyticsMoreRangesSheet);
+        document.getElementById('btn-toggle-wrapped-lock')?.addEventListener('click', () => {
+          UI.wrappedDaysOverride = wrappedUnlocked ? 14 : null;
+          renderAnalytics();
+          toast(UI.wrappedDaysOverride !== null ? 'Previewing locked state (14/30 days)' : 'Unlocked (1+ month of usage)');
+        });
+        el.querySelectorAll('[data-open-wrapped]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            if (!wrappedUnlocked) {
+              toast(`Unlocks after 1 month (30 days) of app use — ${lockDaysLeft} days left`);
+              return;
+            }
+            openSpotifyWrapped(btn.dataset.openWrapped);
+          });
+        });
+        el.querySelectorAll('[data-open-app]').forEach((r) => {
+          r.addEventListener('click', () => openAppDetailSheet(r.dataset.openApp));
+        });
+      }
+
+      function openAnalyticsMoreRangesSheet() {
+        const q = CALC.aggregateKeys(CALC.getRangeKeys('quarter'));
+        const y = CALC.aggregateKeys(CALC.getRangeKeys('year'));
+        const a = CALC.aggregateKeys(CALC.getRangeKeys('all'));
+        const keys = CALC.sortedKeys();
+        const defStart = UI.analyticsCustomStart || keys[Math.max(0, keys.length - 14)] || '';
+        const defEnd = UI.analyticsCustomEnd || keys[keys.length - 1] || '';
+
+        openSheet(`
+          <div class="section-title" style="margin-bottom:4px;">More Date Ranges</div>
+          <div class="muted" style="margin-bottom:14px;">Select a range for Analytics</div>
+
+          <button class="sheet-option ${UI.analyticsRange === 'quarter' ? 'active' : ''}" data-apick-range="quarter">
+            <div><div style="font-weight:750;">Last 90 Days (Quarter)</div><div class="tiny">Wasted: ${fmtHM(q.wastedMin)}</div></div>
+            <div style="font-weight:800;">${fmtHM(q.totalMin)}</div>
+          </button>
+
+          <button class="sheet-option ${UI.analyticsRange === 'year' ? 'active' : ''}" data-apick-range="year">
+            <div><div style="font-weight:750;">Last 12 Months (Year)</div><div class="tiny">Wasted: ${fmtHM(y.wastedMin)}</div></div>
+            <div style="font-weight:800;">${fmtHM(y.totalMin)}</div>
+          </button>
+
+          <button class="sheet-option ${UI.analyticsRange === 'all' ? 'active' : ''}" data-apick-range="all">
+            <div><div style="font-weight:750;">All Time (${a.daysCount} days)</div><div class="tiny">Wasted: ${fmtHM(a.wastedMin)}</div></div>
+            <div style="font-weight:800;">${fmtHM(a.totalMin)}</div>
+          </button>
+
+          <div class="card card-tight" style="margin-top:10px;background:var(--surface-muted);box-shadow:none;">
+            <div style="font-weight:750;font-size:13.5px;margin-bottom:8px;">Custom Date Range</div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px;">
+              <div><div class="tiny" style="margin-bottom:3px;">Start</div><input type="date" id="acs-start" value="${defStart}" /></div>
+              <div><div class="tiny" style="margin-bottom:3px;">End</div><input type="date" id="acs-end" value="${defEnd}" /></div>
+            </div>
+            <button class="btn btn-primary" style="width:100%;" id="btn-apply-acustom">Apply Custom Range</button>
+          </div>
+        `);
+
+        document.querySelectorAll('[data-apick-range]').forEach((b) => {
+          b.addEventListener('click', () => {
+            UI.analyticsRange = b.dataset.apickRange;
+            closeSheet();
+            renderAnalytics();
+          });
+        });
+
+        document.getElementById('btn-apply-acustom')?.addEventListener('click', () => {
+          const s = document.getElementById('acs-start').value;
+          const e = document.getElementById('acs-end').value;
+          if (!s || !e) return toast('Pick both start and end dates');
+          UI.analyticsCustomStart = s;
+          UI.analyticsCustomEnd = e;
+          UI.analyticsRange = 'custom';
+          closeSheet();
+          renderAnalytics();
+        });
+      }
+
+      /* =========================================================
+         TAB 3: REWIND WRAPPED (7 Slides + Canvas PNG Share Card)
+         ========================================================= */
+      function getWrappedSlides() {
+        const isAnnual = UI.wrappedMode === 'annual';
+        const stats = CALC.aggregateKeys(CALC.getRangeKeys(isAnnual ? 'year' : 'month'));
+        const wastedDays = stats.wastedMin / 1440;
+        const hours = Math.max(1, Math.round(stats.wastedMin / 60));
+        const dLabel = wastedDays >= 10 ? Math.round(wastedDays) : Number(wastedDays.toFixed(1));
+        const topW = stats.topWastedApp || { app: STATE.apps[0], min: 0 };
+        const pctW = Math.round((stats.wastedMin / Math.max(1, stats.totalMin)) * 100);
+
+        const personality = topW.app.id === 'instagram' ? 'Infinite Reels Victim'
+          : topW.app.id === 'netflix' ? 'Netflix Employee of the Month'
+          : topW.app.id === 'youtube' ? 'Tutorial-to-Rabbit-Hole Explorer'
+          : pctW > 55 ? 'CEO of Procrastination'
+          : 'Productivity Impostor';
+
+        return [
+          {
+            bg: 'linear-gradient(145deg, #0f172a 0%, #0d9488 100%)',
+            kicker: `Slide 1 · Your Digital ${isAnnual ? 'Year' : 'Month'}`,
+            big: fmtHM(stats.totalMin),
+            copy: `Total screen time across ${stats.daysCount} days. Only ${fmtHM(stats.wastedMin)} (${pctW}%) went to your wasted apps—and ${fmtHM(stats.prodMin)} stayed productive.`
+          },
+          {
+            bg: 'linear-gradient(145deg, #1f1622 0%, #b91c1c 100%)',
+            kicker: 'Slide 2 · Time You Lost',
+            big: fmtDaysHM(stats.wastedMin),
+            copy: `That's time pulled directly from apps you labeled as distractions. No sugarcoating—just honest math.`
+          },
+          {
+            bg: 'linear-gradient(145deg, #2e1065 0%, #c026d3 100%)',
+            kicker: 'Slide 3 · Your Biggest Distraction',
+            big: topW.app.name,
+            copy: `Consumed ${fmtHM(topW.min)} of wasted time (${Math.round((topW.min / Math.max(1, stats.wastedMin)) * 100)}% of all your lost hours).`
+          },
+          {
+            bg: 'linear-gradient(145deg, #1e293b 0%, #c2410c 100%)',
+            kicker: 'Slide 4 · Your Worst Day',
+            big: stats.worstDay.key ? fmtShortDate(stats.worstDay.key) : 'Today',
+            copy: `Peak wasted usage hit ${fmtHM(stats.worstDay.wastedMin)} in a single day. You definitely promised yourself "just five minutes."`
+          },
+          {
+            bg: 'linear-gradient(145deg, #0c4a6e 0%, #1d4ed8 100%)',
+            kicker: 'Slide 5 · Your Digital Personality',
+            big: personality,
+            copy: `Awarded with zero hesitation based on ${stats.unlocks.toLocaleString()} unlocks and your top time sink: ${topW.app.name}.`
+          },
+          {
+            bg: 'linear-gradient(145deg, #1c1917 0%, #9a3412 100%)',
+            kicker: 'Slide 6 · The Reality Check (Hypothetical)',
+            big: stats.wastedMin >= 1440 ? `${dLabel} Day${dLabel === 1 ? '' : 's'}` : `${hours} Hour${hours === 1 ? '' : 's'}`,
+            copy: `${stats.wastedMin >= 1440 ? `~${hours} hours total. ` : ''}Hypothetical illustrative equivalents: ~${Math.max(1, Math.round(hours / 6))} books read (6h each), ~${Math.max(1, Math.round(hours / 1))} workouts (1h each), or ~${Math.max(1, Math.round(hours / 20))} project sprints.`
+          },
+          {
+            bg: 'linear-gradient(145deg, #064e3b 0%, #0f766e 100%)',
+            kicker: 'Slide 7 · Final Verdict',
+            big: pctW < 40 ? 'Solid Control' : pctW < 55 ? 'Watch Your Drift' : 'Time for a Reset',
+            copy: `You didn't waste all your screen time—${fmtHM(stats.prodMin)} went to growth. Trim just 30m/day of ${topW.app.name} and reclaim ~7.6 days next year.`
+          }
+        ];
+      }
+
+      function renderWrapped() {
+        const el = document.getElementById('screen-wrapped');
+        const slides = getWrappedSlides();
+        const idx = Math.max(0, Math.min(slides.length - 1, UI.wrappedSlide));
+        UI.wrappedSlide = idx;
+        const sl = slides[idx];
+
+        el.innerHTML = `<div class="stagger">
+          <div class="seg-bar" style="grid-template-columns:repeat(2,1fr);">
+            <button class="seg-btn ${UI.wrappedMode === 'monthly' ? 'active' : ''}" data-wmode="monthly">Monthly Recap</button>
+            <button class="seg-btn ${UI.wrappedMode === 'annual' ? 'active' : ''}" data-wmode="annual">Annual Wrapped</button>
+          </div>
+
+          <div id="wrapped-deck" class="wrapped-card" style="background:${sl.bg};">
+            <div>
+              <div class="wrapped-progress">
+                ${slides.map((_, i) => `<div class="wp-seg"><div class="wp-fill" style="width:${i <= idx ? '100' : '0'}%;"></div></div>`).join('')}
+              </div>
+              <div class="wrapped-slide-anim">
+                <div style="font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;opacity:0.8;">${esc(sl.kicker)}</div>
+                <div class="wrapped-big">${esc(sl.big)}</div>
+                <div style="font-size:14.5px;line-height:1.5;opacity:0.9;">${esc(sl.copy)}</div>
+              </div>
+            </div>
+
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-top:26px;">
+              <button class="btn btn-sm" style="background:rgba(255,255,255,0.18);color:#fff;border:none;" id="w-prev" ${idx === 0 ? 'disabled style="opacity:0.35;background:rgba(255,255,255,0.14);color:#fff;border:none;"' : ''}>← Prev</button>
+              <span style="font-size:12px;opacity:0.8;">${idx + 1} / ${slides.length}</span>
+              <button class="btn btn-sm" style="background:rgba(255,255,255,0.22);color:#fff;border:none;" id="w-next">${idx === slides.length - 1 ? 'Restart' : 'Next →'}</button>
+            </div>
+          </div>
+
+          <div class="card" style="margin-top:12px;">
+            <div class="card-head" style="margin-bottom:6px;">
+              <div>
+                <div class="section-title">Shareable Summary Card</div>
+                <div class="tiny">Generated locally on HTML5 Canvas</div>
+              </div>
+              <button class="btn btn-primary btn-sm" id="btn-download-card">Download PNG</button>
+            </div>
+            <canvas id="share-canvas" width="600" height="320" style="width:100%;height:auto;border-radius:16px;display:block;"></canvas>
+          </div>
+        </div>`;
+
+        el.querySelectorAll('[data-wmode]').forEach((b) => {
+          b.addEventListener('click', () => {
+            UI.wrappedMode = b.dataset.wmode;
+            UI.wrappedSlide = 0;
+            renderWrapped();
+          });
+        });
+
+        document.getElementById('w-prev')?.addEventListener('click', () => {
+          if (UI.wrappedSlide > 0) { UI.wrappedSlide--; renderWrapped(); }
+        });
+        document.getElementById('w-next')?.addEventListener('click', () => {
+          UI.wrappedSlide = UI.wrappedSlide >= slides.length - 1 ? 0 : UI.wrappedSlide + 1;
+          renderWrapped();
+        });
+
+        // Touch swipe support
+        const deck = document.getElementById('wrapped-deck');
+        let startX = null;
+        deck?.addEventListener('touchstart', (e) => { startX = e.touches[0].clientX; }, { passive: true });
+        deck?.addEventListener('touchend', (e) => {
+          if (startX === null) return;
+          const dx = e.changedTouches[0].clientX - startX;
+          startX = null;
+          if (dx < -45 && UI.wrappedSlide < slides.length - 1) { UI.wrappedSlide++; renderWrapped(); }
+          else if (dx > 45 && UI.wrappedSlide > 0) { UI.wrappedSlide--; renderWrapped(); }
+        }, { passive: true });
+
+        drawShareCanvas();
+        document.getElementById('btn-download-card')?.addEventListener('click', () => {
+          try {
+            const canvas = document.getElementById('share-canvas');
+            const a = document.createElement('a');
+            a.download = `rewind-wrapped-${UI.wrappedMode}.png`;
+            a.href = canvas.toDataURL('image/png');
+            a.click();
+            toast('Summary card downloaded');
+          } catch (_) {
+            toast('Could not export image in this browser');
+          }
+        });
+      }
+
+      function drawShareCanvas() {
+        const canvas = document.getElementById('share-canvas');
+        if (!canvas) return;
+        const ctx = canvas.getContext('2d');
+        const stats = CALC.aggregateKeys(CALC.getRangeKeys(UI.wrappedMode === 'annual' ? 'year' : 'month'));
+        const grad = ctx.createLinearGradient(0, 0, 600, 320);
+        grad.addColorStop(0, '#0f172a');
+        grad.addColorStop(1, '#0d9488');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, 600, 320);
+
+        ctx.fillStyle = 'rgba(255,255,255,0.75)';
+        ctx.font = '700 16px -apple-system, sans-serif';
+        ctx.fillText(`REWIND WRAPPED · ${UI.wrappedMode.toUpperCase()}`, 34, 48);
+
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '800 50px -apple-system, sans-serif';
+        ctx.fillText(fmtHM(stats.wastedMin), 34, 128);
+
+        ctx.fillStyle = 'rgba(255,255,255,0.85)';
+        ctx.font = '600 20px -apple-system, sans-serif';
+        ctx.fillText('vanished into wasted apps', 34, 162);
+
+        ctx.fillStyle = 'rgba(255,255,255,0.14)';
+        ctx.fillRect(34, 200, 532, 82);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '700 18px -apple-system, sans-serif';
+        ctx.fillText(`Total: ${fmtHM(stats.totalMin)}`, 54, 236);
+        ctx.fillText(`Productive: ${fmtHM(stats.prodMin)}`, 54, 264);
+        ctx.fillText(`Top Drain: ${stats.topWastedApp ? stats.topWastedApp.app.name : 'None'}`, 310, 236);
+        ctx.fillText(`Unlocks: ${stats.unlocks.toLocaleString()}`, 310, 264);
+      }
+
+      /* =========================================================
+         SPOTIFY WRAPPED FULL-SCREEN STORY VIEWER
+         ========================================================= */
+      let spotifyStoryTimer = null;
+
+      const SPOTIFY_SLIDE_THEMES = [
+        {
+          bg: 'linear-gradient(155deg, #0d0d0d 0%, #0b3b24 58%, #1ed760 100%)',
+          accent: '#1ed760',
+          art: '<circle cx="340" cy="110" r="150" fill="#1ed760" opacity="0.22"/><path d="M-30 520 Q 140 360, 280 510 T 500 420" fill="none" stroke="#1ed760" stroke-width="56" opacity="0.20" stroke-linecap="round"/>'
+        },
+        {
+          bg: 'linear-gradient(155deg, #16050b 0%, #8f124d 58%, #ff2e93 100%)',
+          accent: '#ff8ec7',
+          art: '<circle cx="70" cy="160" r="145" fill="#ff2e93" opacity="0.24"/><rect x="210" y="420" width="240" height="240" rx="52" fill="#ff6b2b" opacity="0.22" transform="rotate(24 330 540)"/>'
+        },
+        {
+          bg: 'linear-gradient(155deg, #0e1647 0%, #2d46b9 62%, #509bf5 100%)',
+          accent: '#cdf564',
+          art: '<circle cx="350" cy="540" r="170" fill="#cdf564" opacity="0.20"/><circle cx="350" cy="540" r="110" fill="none" stroke="#cdf564" stroke-width="18" opacity="0.28"/>'
+        },
+        {
+          bg: 'linear-gradient(155deg, #1c1008 0%, #c94a12 60%, #ff8c2b 100%)',
+          accent: '#ffe066',
+          art: '<path d="M-40 160 L 460 40 L 460 130 L -40 250 Z" fill="#ffe066" opacity="0.16"/><circle cx="90" cy="570" r="150" fill="#ff2e93" opacity="0.18"/>'
+        },
+        {
+          bg: 'linear-gradient(155deg, #1b0938 0%, #6b1fb1 58%, #ff4fd8 100%)',
+          accent: '#00f0ff',
+          art: '<circle cx="340" cy="150" r="130" fill="#00f0ff" opacity="0.20"/><path d="M-20 560 Q 120 420, 240 560 T 480 480" fill="none" stroke="#00f0ff" stroke-width="44" opacity="0.22" stroke-linecap="round"/>'
+        },
+        {
+          bg: 'linear-gradient(155deg, #0a1f18 0%, #156649 58%, #1ed760 100%)',
+          accent: '#facc15',
+          art: '<rect x="-40" y="450" width="260" height="260" rx="60" fill="#facc15" opacity="0.18" transform="rotate(-18 90 580)"/><circle cx="360" cy="130" r="120" fill="#ffffff" opacity="0.12"/>'
+        },
+        {
+          bg: 'linear-gradient(155deg, #101216 0%, #0d4b57 55%, #1ed760 100%)',
+          accent: '#1ed760',
+          art: '<circle cx="210" cy="360" r="210" fill="none" stroke="#1ed760" stroke-width="26" opacity="0.16"/><circle cx="210" cy="360" r="130" fill="none" stroke="#00d2ff" stroke-width="18" opacity="0.18"/>'
+        }
+      ];
+
+      function openSpotifyWrapped(mode) {
+        UI.wrappedMode = mode === 'monthly' ? 'monthly' : 'annual';
+        UI.wrappedSlide = 0;
+        UI.spotifyStoryOpen = true;
+        UI.spotifyStoryPaused = false;
+        const ov = document.getElementById('spotify-wrapped-overlay');
+        if (!ov) return;
+        ov.classList.add('open');
+        document.body.style.overflow = 'hidden';
+        renderSpotifyWrappedSlide();
+      }
+
+      function closeSpotifyWrapped() {
+        clearTimeout(spotifyStoryTimer);
+        spotifyStoryTimer = null;
+        UI.spotifyStoryOpen = false;
+        UI.spotifyStoryPaused = false;
+        const ov = document.getElementById('spotify-wrapped-overlay');
+        if (ov) ov.classList.remove('open');
+        document.body.style.overflow = '';
+      }
+
+      function renderSpotifyWrappedSlide() {
+        clearTimeout(spotifyStoryTimer);
+        const ov = document.getElementById('spotify-wrapped-overlay');
+        if (!ov || !UI.spotifyStoryOpen) return;
+
+        const slides = getWrappedSlides();
+        const idx = Math.max(0, Math.min(slides.length - 1, UI.wrappedSlide));
+        UI.wrappedSlide = idx;
+        const sl = slides[idx];
+        const theme = SPOTIFY_SLIDE_THEMES[idx % SPOTIFY_SLIDE_THEMES.length];
+        const editionLabel = UI.wrappedMode === 'annual' ? 'Annual Wrapped' : 'Monthly Wrapped';
+
+        ov.innerHTML = `
+          <div class="sp-frame" id="sp-frame" style="background:${theme.bg};">
+            <svg class="sp-bg-art" viewBox="0 0 420 740" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+              ${theme.art}
+            </svg>
+
+            <div class="sp-top">
+              <div class="sp-progress">
+                ${slides.map((_, i) => `
+                  <div class="sp-seg">
+                    <div class="sp-fill ${i < idx ? 'done' : i === idx ? ('active' + (UI.spotifyStoryPaused ? ' paused' : '')) : ''}"></div>
+                  </div>
+                `).join('')}
+              </div>
+              <div class="sp-header">
+                <div style="display:flex;align-items:center;gap:8px;">
+                  <span style="width:26px;height:26px;border-radius:8px;background:#1ed760;color:#09140d;display:grid;place-items:center;font-weight:900;font-size:12px;">R</span>
+                  <div>
+                    <div style="font-size:12.5px;font-weight:850;line-height:1.1;">REWIND · ${editionLabel}</div>
+                    <div style="font-size:10.5px;opacity:0.78;">${idx + 1} of ${slides.length}</div>
+                  </div>
+                </div>
+                <div style="display:flex;align-items:center;gap:6px;">
+                  <button type="button" class="sp-icon-btn" id="sp-pause-btn" aria-label="${UI.spotifyStoryPaused ? 'Resume' : 'Pause'}">
+                    ${UI.spotifyStoryPaused
+                      ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>'
+                      : '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>'
+                    }
+                  </button>
+                  <button type="button" class="sp-icon-btn" id="sp-close-btn" aria-label="Close Wrapped">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div class="sp-tap-zones">
+              <div id="sp-tap-prev" aria-label="Previous slide"></div>
+              <div id="sp-tap-next" aria-label="Next slide"></div>
+            </div>
+
+            <div class="sp-stage">
+              <div class="sp-kicker" style="color:${theme.accent};">${esc(sl.kicker)}</div>
+              <div class="sp-headline">${esc(sl.big)}</div>
+              <div class="sp-copy">${esc(sl.copy)}</div>
+            </div>
+
+            <div class="sp-footer">
+              <button type="button" class="sp-share-btn" id="sp-share-btn">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>
+                Share Card
+              </button>
+              <div style="font-size:11.5px;font-weight:700;opacity:0.8;">Tap right for next →</div>
+            </div>
+          </div>
+        `;
+
+        document.getElementById('sp-close-btn')?.addEventListener('click', closeSpotifyWrapped);
+        document.getElementById('sp-pause-btn')?.addEventListener('click', () => {
+          UI.spotifyStoryPaused = !UI.spotifyStoryPaused;
+          renderSpotifyWrappedSlide();
+        });
+        document.getElementById('sp-tap-prev')?.addEventListener('click', () => {
+          if (UI.wrappedSlide > 0) { UI.wrappedSlide--; renderSpotifyWrappedSlide(); }
+        });
+        document.getElementById('sp-tap-next')?.addEventListener('click', () => {
+          if (UI.wrappedSlide < slides.length - 1) { UI.wrappedSlide++; renderSpotifyWrappedSlide(); }
+          else { closeSpotifyWrapped(); }
+        });
+        document.getElementById('sp-share-btn')?.addEventListener('click', () => {
+          UI.spotifyStoryPaused = true;
+          clearTimeout(spotifyStoryTimer);
+          openSheet(`
+            <div class="card-head" style="margin-bottom:10px;">
+              <div>
+                <div class="section-title">Share ${editionLabel}</div>
+                <div class="tiny">Generated locally on HTML5 Canvas</div>
+              </div>
+              <button class="btn btn-primary btn-sm" id="btn-sp-download">Download PNG</button>
+            </div>
+            <canvas id="share-canvas" width="600" height="320" style="width:100%;height:auto;border-radius:16px;display:block;"></canvas>
+          `);
+          drawShareCanvas();
+          document.getElementById('btn-sp-download')?.addEventListener('click', () => {
+            try {
+              const canvas = document.getElementById('share-canvas');
+              const a = document.createElement('a');
+              a.download = `rewind-wrapped-${UI.wrappedMode}.png`;
+              a.href = canvas.toDataURL('image/png');
+              a.click();
+              toast('Summary card downloaded');
+            } catch (_) {
+              toast('Could not export image in this browser');
+            }
+          });
+        });
+
+        // Touch swipe support inside Spotify story
+        const frame = document.getElementById('sp-frame');
+        let startX = null;
+        frame?.addEventListener('touchstart', (e) => { startX = e.touches[0].clientX; }, { passive: true });
+        frame?.addEventListener('touchend', (e) => {
+          if (startX === null) return;
+          const dx = e.changedTouches[0].clientX - startX;
+          startX = null;
+          if (dx < -45) {
+            if (UI.wrappedSlide < slides.length - 1) { UI.wrappedSlide++; renderSpotifyWrappedSlide(); }
+            else { closeSpotifyWrapped(); }
+          } else if (dx > 45 && UI.wrappedSlide > 0) {
+            UI.wrappedSlide--;
+            renderSpotifyWrappedSlide();
+          }
+        }, { passive: true });
+
+        // Auto-advance every 6s when playing
+        if (!UI.spotifyStoryPaused) {
+          spotifyStoryTimer = setTimeout(() => {
+            if (!UI.spotifyStoryOpen || UI.spotifyStoryPaused) return;
+            if (UI.wrappedSlide < slides.length - 1) {
+              UI.wrappedSlide++;
+              renderSpotifyWrappedSlide();
+            } else {
+              UI.spotifyStoryPaused = true;
+              renderSpotifyWrappedSlide();
+            }
+          }, 6000);
+        }
+      }
+
+      /* =========================================================
+         TAB 4: APPS & FLOATING CAPSULE PINS
+         Preserve search input focus/caret on keystroke!
+         ========================================================= */
+      function renderApps() {
+        const el = document.getElementById('screen-apps');
+        el.innerHTML = `<div class="stagger">
+          <div class="input-wrap">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <input type="search" id="apps-search" class="search-box" placeholder="Search installed apps..." value="${esc(UI.appsSearch)}" />
+          </div>
+
+          <div class="chip-row">
+            <button class="chip ${UI.appsFilter === 'all' ? 'active' : ''}" data-afilt="all">All Apps</button>
+            <button class="chip ${UI.appsFilter === 'wasted' ? 'active' : ''}" data-afilt="wasted">Wasted</button>
+            <button class="chip ${UI.appsFilter === 'productive' ? 'active' : ''}" data-afilt="productive">Productive</button>
+            <button class="chip ${UI.appsFilter === 'pins' ? 'active' : ''}" data-afilt="pins">Capsule Pins</button>
+          </div>
+
+          <div id="apps-cat-tiles" class="apps-cat-grid"></div>
+
+          <div id="apps-list-container"></div>
+        </div>`;
+
+        document.getElementById('apps-search')?.addEventListener('input', (e) => {
+          UI.appsSearch = e.target.value;
+          renderAppsListOnly();
+        });
+
+        el.querySelectorAll('[data-afilt]').forEach((b) => {
+          b.addEventListener('click', () => {
+            UI.appsFilter = b.dataset.afilt;
+            renderApps();
+          });
+        });
+
+        renderAppsListOnly();
+      }
+
+      function renderAppsListOnly() {
+        const box = document.getElementById('apps-list-container');
+        if (!box) return;
+        const today = CALC.aggregateKeys(CALC.getRangeKeys('today'));
+        const q = UI.appsSearch.trim().toLowerCase();
+
+        const tilesEl = document.getElementById('apps-cat-tiles');
+        if (tilesEl) {
+          const prodCount = STATE.apps.filter((a) => a.classification === 'productive').length;
+          const wastCount = STATE.apps.filter((a) => a.classification === 'wasted').length;
+          const normCount = STATE.apps.filter((a) => a.classification === 'neutral').length;
+
+          tilesEl.innerHTML = `
+            <button type="button" class="apps-cat-tile ${UI.appsFilter === 'productive' ? 'active-productive' : ''}" data-tile-filt="productive">
+              <div class="apps-cat-head"><span class="dot" style="background:var(--prod-bar);"></span>Productive</div>
+              <div class="apps-cat-time">${fmtHM(today.prodMin)}</div>
+              <div class="tiny">${prodCount} app${prodCount === 1 ? '' : 's'}</div>
+            </button>
+            <button type="button" class="apps-cat-tile ${UI.appsFilter === 'wasted' ? 'active-wasted' : ''}" data-tile-filt="wasted">
+              <div class="apps-cat-head"><span class="dot" style="background:var(--wasted-bar);"></span>Wasted</div>
+              <div class="apps-cat-time" style="color:var(--danger);">${fmtHM(today.wastedMin)}</div>
+              <div class="tiny">${wastCount} app${wastCount === 1 ? '' : 's'}</div>
+            </button>
+            <button type="button" class="apps-cat-tile ${UI.appsFilter === 'neutral' ? 'active-neutral' : ''}" data-tile-filt="neutral">
+              <div class="apps-cat-head"><span class="dot" style="background:var(--neutral-bar);"></span>Normal</div>
+              <div class="apps-cat-time">${fmtHM(today.neutralMin)}</div>
+              <div class="tiny">${normCount} app${normCount === 1 ? '' : 's'}</div>
+            </button>
+          `;
+
+          tilesEl.querySelectorAll('[data-tile-filt]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              const target = btn.dataset.tileFilt;
+              UI.appsFilter = UI.appsFilter === target ? 'all' : target;
+              renderApps();
+            });
+          });
+        }
+
+        const list = today.appList.filter(({ app }) => {
+          if (q && !app.name.toLowerCase().includes(q)) return false;
+          if (UI.appsFilter === 'wasted') return app.classification === 'wasted';
+          if (UI.appsFilter === 'productive') return app.classification === 'productive';
+          if (UI.appsFilter === 'neutral') return app.classification === 'neutral';
+          if (UI.appsFilter === 'pins') return app.pinned;
+          return true;
+        });
+
+        if (UI.appsFilter === 'pins') {
+          box.innerHTML = `
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <div class="section-title">Floating Capsule Controls</div>
+                  <div class="tiny">Pin apps & adjust per-app daily limits</div>
+                </div>
+                <button class="switch ${STATE.settings.capsuleEnabled ? 'on' : ''}" id="apps-cap-toggle" aria-label="Enable capsule"></button>
+              </div>
+              <div class="chip-row" style="margin-bottom:4px;">
+                ${['top-left', 'top-right', 'bottom-left', 'bottom-right'].map((c) => `
+                  <button class="chip ${STATE.settings.capsuleCorner === c ? 'active' : ''}" data-corner="${c}" style="text-transform:capitalize;">${c.replace('-', ' ')}</button>
+                `).join('')}
+              </div>
+            </div>
+            <div class="card">
+              ${list.length ? list.map(({ app, min }) => `
+                <div style="padding:10px 0;border-bottom:1px solid var(--border);">
+                  <div style="display:flex;align-items:center;gap:10px;margin-bottom:6px;">
+                    ${appIconHTML(app, 36)}
+                    <div class="app-meta">
+                      <div class="app-name">${esc(app.name)}</div>
+                      <div class="tiny">Today: ${fmtHM(min)}</div>
+                    </div>
+                    <strong id="pin-lim-${app.id}" style="font-size:12px;">${app.limitMin > 0 ? fmtHM(app.limitMin) : 'No limit'}</strong>
+                    <button class="btn btn-sm" data-unpin="${app.id}">Unpin</button>
+                  </div>
+                  <input type="range" min="0" max="180" step="5" value="${app.limitMin || 0}" data-pin-range="${app.id}" />
+                </div>
+              `).join('') : '<div class="muted" style="text-align:center;padding:18px;">No apps pinned. Open All Apps and tap Pin.</div>'}
+            </div>
+          `;
+
+          document.getElementById('apps-cap-toggle')?.addEventListener('click', () => {
+            STATE.settings.capsuleEnabled = !STATE.settings.capsuleEnabled;
+            markDirtyAndSave();
+            renderCapsule();
+            renderAppsListOnly();
+          });
+
+          box.querySelectorAll('[data-corner]').forEach((b) => {
+            b.addEventListener('click', () => {
+              STATE.settings.capsuleCorner = b.dataset.corner;
+              applyCapsuleCorner();
+              markDirtyAndSave();
+              renderAppsListOnly();
+            });
+          });
+
+          box.querySelectorAll('[data-unpin]').forEach((b) => {
+            b.addEventListener('click', () => {
+              const app = CALC.getAppMap()[b.dataset.unpin];
+              if (app) { app.pinned = false; markDirtyAndSave(); renderCapsule(); renderAppsListOnly(); }
+            });
+          });
+
+          box.querySelectorAll('[data-pin-range]').forEach((r) => {
+            r.addEventListener('input', (e) => {
+              const id = r.dataset.pinRange;
+              const val = Number(e.target.value);
+              const app = CALC.getAppMap()[id];
+              if (app) app.limitMin = val;
+              const lbl = document.getElementById(`pin-lim-${id}`);
+              if (lbl) lbl.textContent = val > 0 ? fmtHM(val) : 'No limit';
+              renderCapsule();
+            });
+            r.addEventListener('change', () => { markDirtyAndSave(); renderHome(); });
+          });
+          return;
+        }
+
+        box.innerHTML = `<div class="card">
+          ${list.length ? list.map(({ app, min, opens }) => `
+            <div class="app-row clickable" data-open-app="${app.id}">
+              ${appIconHTML(app, 38)}
+              <div class="app-meta">
+                <div class="app-name">${esc(app.name)}</div>
+                <div class="app-sub">${opens} opens${app.limitMin > 0 ? ` · Cap ${fmtHM(app.limitMin)}` : ''}</div>
+              </div>
+              <div class="app-time" style="color:${app.classification === 'wasted' ? 'var(--danger)' : 'var(--text)'};">${fmtHM(min)}</div>
+            </div>
+          `).join('') : '<div class="muted" style="text-align:center;padding:20px;">No matching apps.</div>'}
+        </div>`;
+
+        box.querySelectorAll('[data-open-app]').forEach((el) => el.addEventListener('click', () => openAppDetailSheet(el.dataset.openApp)));
+      }
+
+      /* =========================================================
+         TAB 5: SETTINGS, DATA IMPORT/EXPORT & OFFLINE SYNC
+         ========================================================= */
+      function renderSettings() {
+        const el = document.getElementById('screen-settings');
+        const lastSync = STATE.sync.lastSyncAt ? new Date(STATE.sync.lastSyncAt).toLocaleString() : 'Never';
+
+        el.innerHTML = `<div class="stagger">
+          <!-- Limits & Capsule -->
+          <div class="card">
+            <div class="section-title" style="margin-bottom:10px;">Accountability Limits</div>
+            <div class="card-head" style="margin-bottom:4px;">
+              <span class="muted">Daily wasted-time limit</span>
+              <strong id="set-lim-val">${fmtHM(STATE.settings.dailyWastedLimitMin)}</strong>
+            </div>
+            <input type="range" id="set-lim-range" min="30" max="360" step="15" value="${STATE.settings.dailyWastedLimitMin}" />
+
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-top:14px;">
+              <div>
+                <div style="font-size:14px;font-weight:700;">Floating PiP Capsule</div>
+                <div class="tiny">Simulated browser overlay (Android SYSTEM_ALERT_WINDOW)</div>
+              </div>
+              <button class="switch ${STATE.settings.capsuleEnabled ? 'on' : ''}" id="set-cap-toggle" aria-label="Toggle Floating Capsule"></button>
+            </div>
+          </div>
+
+          <!-- Roast Preferences & Theme -->
+          <div class="card">
+            <div class="section-title" style="margin-bottom:10px;">Roast Engine & Theme</div>
+            <div class="eyebrow" style="margin-bottom:6px;">Roast Tone</div>
+            <div class="seg-bar" style="grid-template-columns:repeat(3,1fr);margin-bottom:12px;">
+              ${['brutal', 'soft', 'off'].map((t) => `<button class="seg-btn ${STATE.settings.roastTone === t ? 'active' : ''}" data-tone="${t}" style="text-transform:capitalize;">${t}</button>`).join('')}
+            </div>
+            <button class="btn btn-sm" id="btn-test-roast" style="margin-bottom:14px;">Preview Contextual Roast</button>
+
+            <div class="eyebrow" style="margin-bottom:6px;">Theme</div>
+            <div class="seg-bar" style="grid-template-columns:repeat(3,1fr);margin-bottom:0;">
+              ${['system', 'light', 'dark'].map((t) => `<button class="seg-btn ${STATE.settings.theme === t ? 'active' : ''}" data-theme-pick="${t}" style="text-transform:capitalize;">${t}</button>`).join('')}
+            </div>
+          </div>
+
+          <!-- Import / Export -->
+          <div class="card">
+            <div class="section-title" style="margin-bottom:8px;">Data Import & Export</div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px;">
+              <button class="btn" id="btn-export-json">Export JSON</button>
+              <button class="btn" id="btn-export-csv">Export CSV</button>
+            </div>
+            <label class="btn btn-primary" style="width:100%;cursor:pointer;">
+              Import JSON / CSV Backup
+              <input type="file" id="file-import" accept=".json,.csv" style="display:none;" />
+            </label>
+            <div id="import-status" class="tiny" style="margin-top:8px;"></div>
+          </div>
+
+          <!-- Offline-First Sync -->
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <div class="section-title">Offline-First Storage & Sync</div>
+                <div class="tiny">Active backend: <strong>${STORAGE.backend}</strong></div>
+              </div>
+              <button class="btn btn-sm btn-primary" id="btn-manual-sync">Sync Now</button>
+            </div>
+            <div style="font-size:12.5px;color:var(--text-2);line-height:1.55;">
+              Pending sync queue: <strong>${STATE.sync.pendingCount || 0}</strong> changes<br />
+              Last successful sync: <strong>${esc(lastSync)}</strong><br />
+              Strategy: Last-write-wins with per-day reconciliation.
+            </div>
+          </div>
+
+          <!-- Native Android Bridge Info -->
+          <div class="card">
+            <div class="section-title" style="margin-bottom:6px;">Native Android Bridge (Architecture)</div>
+            <div class="tiny" style="line-height:1.55;">
+              This prototype uses a simulated <code>UsageDataProvider</code>. For the native Android WebView build, replace it with Kotlin bindings for:<br />
+              • <code>UsageStatsManager</code> &amp; <code>UsageEvents</code> (daily foreground &amp; screen events)<br />
+              • <code>PackageManager</code> (installed app list &amp; icons)<br />
+              • <code>SYSTEM_ALERT_WINDOW</code> / PiP Service (true floating capsule overlay)
+            </div>
+          </div>
+
+          <div class="card">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <div>
+                <div style="font-size:14px;font-weight:750;">About REWIND</div>
+                <div class="tiny">v1.0 Prototype · Offline-first, zero external dependencies</div>
+              </div>
+              <button class="btn btn-danger btn-sm" id="btn-reset-demo">Reset Data</button>
+            </div>
+          </div>
+        </div>`;
+
+        document.getElementById('set-lim-range')?.addEventListener('input', (e) => {
+          const val = Number(e.target.value);
+          STATE.settings.dailyWastedLimitMin = val;
+          document.getElementById('set-lim-val').textContent = fmtHM(val);
+        });
+        document.getElementById('set-lim-range')?.addEventListener('change', () => {
+          markDirtyAndSave();
+          toast('Daily wasted limit updated');
+        });
+
+        document.getElementById('set-cap-toggle')?.addEventListener('click', () => {
+          STATE.settings.capsuleEnabled = !STATE.settings.capsuleEnabled;
+          markDirtyAndSave();
+          renderCapsule();
+          renderSettings();
+        });
+
+        el.querySelectorAll('[data-tone]').forEach((b) => {
+          b.addEventListener('click', () => {
+            STATE.settings.roastTone = b.dataset.tone;
+            markDirtyAndSave();
+            renderSettings();
+          });
+        });
+
+        document.getElementById('btn-test-roast')?.addEventListener('click', () => {
+          const r = CALC.getRoast();
+          if (!r) return toast('Roasts are off or you are under your limit.');
+          openSheet(`
+            <div class="roast-card roast-tier-${r.tier}" style="margin:0;">
+              <div>
+                <div class="roast-badge">${esc(r.title)} · ${esc(r.appName)}</div>
+                <div style="font-size:14.5px;font-weight:650;line-height:1.45;">${esc(r.text)}</div>
+              </div>
+            </div>
+          `);
+        });
+
+        el.querySelectorAll('[data-theme-pick]').forEach((b) => {
+          b.addEventListener('click', () => {
+            STATE.settings.theme = b.dataset.themePick;
+            applyTheme();
+            markDirtyAndSave();
+            renderSettings();
+          });
+        });
+
+        document.getElementById('btn-export-json')?.addEventListener('click', () => {
+          const payload = JSON.stringify({ exportedAt: new Date().toISOString(), app: 'REWIND', state: STATE }, null, 2);
+          downloadFile(payload, 'rewind-backup.json', 'application/json');
+          toast('Exported rewind-backup.json');
+        });
+
+        document.getElementById('btn-export-csv')?.addEventListener('click', () => {
+          const rows = ['date,unlocks,app_id,minutes'];
+          CALC.sortedKeys().forEach((k) => {
+            const rec = STATE.records[k];
+            Object.entries(rec.apps || {}).forEach(([id, min]) => {
+              rows.push(`${k},${rec.unlocks},${id},${min}`);
+            });
+          });
+          downloadFile(rows.join('\n'), 'rewind-usage.csv', 'text/csv');
+          toast('Exported rewind-usage.csv');
+        });
+
+        document.getElementById('file-import')?.addEventListener('change', handleFileImport);
+
+        document.getElementById('btn-manual-sync')?.addEventListener('click', () => {
+          STATE.sync.pendingCount = 0;
+          STATE.sync.lastSyncAt = new Date().toISOString();
+          STORAGE.save('app_state', STATE);
+          renderSettings();
+          toast('Sync complete (local queue flushed)');
+        });
+
+        document.getElementById('btn-reset-demo')?.addEventListener('click', () => {
+          openSheet(`
+            <div class="section-title" style="margin-bottom:6px;">Reset Demo Data?</div>
+            <div class="muted" style="margin-bottom:16px;">This restores the default 380-day simulated dataset, limits, and classifications.</div>
+            <div style="display:flex;gap:8px;">
+              <button class="btn" style="flex:1;" id="btn-cancel-reset">Cancel</button>
+              <button class="btn btn-danger" style="flex:1;" id="btn-confirm-reset">Reset</button>
+            </div>
+          `);
+          document.getElementById('btn-cancel-reset')?.addEventListener('click', closeSheet);
+          document.getElementById('btn-confirm-reset')?.addEventListener('click', () => {
+            STATE = UsageDataProvider.generateSeed(380);
+            STORAGE.save('app_state', STATE);
+            applyTheme();
+            closeSheet();
+            refreshActiveViews();
+            renderCapsule();
+            toast('Demo data reset');
+          });
+        });
+      }
+
+      function downloadFile(content, filename, mime) {
+        const blob = new Blob([content], { type: mime });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+
+      function handleFileImport(e) {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const status = document.getElementById('import-status');
+        const reader = new FileReader();
+        reader.onload = () => {
+          try {
+            const text = String(reader.result || '');
+            if (file.name.endsWith('.json')) {
+              const parsed = JSON.parse(text);
+              const next = parsed.state || parsed;
+              if (!next.apps || !next.records) throw new Error('Invalid REWIND JSON schema.');
+              STATE = next;
+              STORAGE.save('app_state', STATE);
+              applyTheme();
+              refreshActiveViews();
+              renderCapsule();
+              if (status) status.textContent = `Imported JSON backup (${Object.keys(STATE.records).length} days).`;
+              toast('JSON backup imported');
+            } else {
+              const lines = text.split(/\r?\n/).filter(Boolean).slice(1);
+              let merged = 0;
+              lines.forEach((ln) => {
+                const [date, unlocks, appId, min] = ln.split(',');
+                if (!date || !appId) return;
+                if (!STATE.records[date]) STATE.records[date] = { date, unlocks: Number(unlocks) || 0, apps: {}, opens: {} };
+                STATE.records[date].apps[appId] = Math.max(0, Number(min) || 0);
+                merged++;
+              });
+              markDirtyAndSave();
+              refreshActiveViews();
+              if (status) status.textContent = `Merged ${merged} CSV rows cleanly.`;
+              toast(`Imported ${merged} CSV rows`);
+            }
+          } catch (err) {
+            if (status) status.textContent = `Import error: ${err.message}`;
+            toast('Import failed');
+          }
+        };
+        reader.readAsText(file);
+      }
+
+      /* =========================================================
+         FLOATING PiP CAPSULE TIMER (Draggable + Multi-App)
+         ========================================================= */
+      function applyCapsuleCorner() {
+        const cap = document.getElementById('pip-capsule');
+        if (!cap) return;
+        const c = STATE.settings.capsuleCorner || 'top-right';
+        cap.style.top = c.startsWith('top') ? '74px' : 'auto';
+        cap.style.bottom = c.startsWith('bottom') ? '88px' : 'auto';
+        cap.style.left = c.endsWith('left') ? '12px' : 'auto';
+        cap.style.right = c.endsWith('right') ? '12px' : 'auto';
+      }
+
+      function renderCapsule() {
+        const cap = document.getElementById('pip-capsule');
+        if (!cap) return;
+        if (!STATE.settings.capsuleEnabled) {
+          cap.style.display = 'none';
+          return;
+        }
+        cap.style.display = 'block';
+
+        const pinned = STATE.apps.filter((a) => a.pinned);
+        const list = pinned.length ? pinned : [STATE.apps[0]];
+        if (!list.some((a) => a.id === UI.capsuleActiveApp)) UI.capsuleActiveApp = list[0].id;
+        const active = CALC.getAppMap()[UI.capsuleActiveApp] || list[0];
+
+        const todayKey = CALC.sortedKeys().slice(-1)[0];
+        const baseMin = STATE.records[todayKey]?.apps?.[active.id] || 0;
+        const extraSec = UI.capsuleExtraSec[active.id] || 0;
+        const totalSec = baseMin * 60 + extraSec;
+        const totalMin = totalSec / 60;
+        const st = CALC.getCapsuleColor(totalMin, active.limitMin);
+        const pct = active.limitMin > 0 ? Math.min(100, (totalMin / active.limitMin) * 100) : 0;
+
+        cap.className = `pip-capsule ${UI.capsuleExpanded ? 'expanded' : 'collapsed'}`;
+        cap.innerHTML = `
+          <div class="pip-head" id="pip-head-drag">
+            <span class="pip-dot" style="background:${st.color};"></span>
+            <span class="pip-timer" id="pip-timer-val">${fmtHMS(totalSec)}</span>
+            ${UI.capsuleExpanded ? `<span class="tiny" style="margin-left:auto;font-weight:700;">${esc(active.name)}</span>` : ''}
+          </div>
+          <div class="pip-body">
+            <div class="chip-row" style="margin:8px 0 6px;">
+              ${list.map((a) => `<button class="chip ${a.id === active.id ? 'active' : ''}" style="padding:4px 9px;font-size:11px;" data-pip-app="${a.id}">${esc(a.name)}</button>`).join('')}
+            </div>
+            <div style="display:flex;justify-content:space-between;" class="tiny">
+              <span>${st.label}</span>
+              <span>${active.limitMin > 0 ? `Cap ${fmtHM(active.limitMin)}` : 'No limit'}</span>
+            </div>
+            <div class="progress-track" style="margin:5px 0 10px;">
+              <div class="progress-fill" style="width:${pct.toFixed(1)}%;background:${st.color};"></div>
+            </div>
+            <div style="display:flex;gap:5px;flex-wrap:wrap;">
+              <button class="btn btn-sm btn-primary" id="pip-toggle-run">${UI.capsuleRunning ? 'Pause' : 'Start'}</button>
+              <button class="btn btn-sm" data-pip-add="5">+5m</button>
+              <button class="btn btn-sm" data-pip-add="15">+15m</button>
+              <button class="btn btn-sm" id="pip-hide">Hide</button>
+            </div>
+          </div>
+        `;
+
+        cap.querySelectorAll('[data-pip-app]').forEach((b) => {
+          b.addEventListener('click', (e) => {
+            e.stopPropagation();
+            UI.capsuleActiveApp = b.dataset.pipApp;
+            renderCapsule();
+          });
+        });
+
+        document.getElementById('pip-toggle-run')?.addEventListener('click', (e) => {
+          e.stopPropagation();
+          UI.capsuleRunning = !UI.capsuleRunning;
+          renderCapsule();
+        });
+
+        cap.querySelectorAll('[data-pip-add]').forEach((b) => {
+          b.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const mins = Number(b.dataset.pipAdd);
+            const rec = STATE.records[todayKey];
+            if (rec) rec.apps[active.id] = (rec.apps[active.id] || 0) + mins;
+            markDirtyAndSave();
+            renderCapsule();
+            refreshActiveViews();
+            const used = (rec?.apps?.[active.id] || 0);
+            if (active.classification === 'wasted' && active.limitMin > 0 && used > active.limitMin) {
+              toast(`${active.name} +${mins}m — ${fmtHM(used - active.limitMin)} over limit`);
+            } else {
+              toast(`+${mins}m added to ${active.name}`);
+            }
+          });
+        });
+
+        document.getElementById('pip-hide')?.addEventListener('click', (e) => {
+          e.stopPropagation();
+          STATE.settings.capsuleEnabled = false;
+          markDirtyAndSave();
+          renderCapsule();
+          toast('Capsule hidden (re-enable in Settings or Apps)');
+        });
+      }
+
+      function initCapsuleDrag() {
+        const cap = document.getElementById('pip-capsule');
+        let dragging = false, moved = false, startX = 0, startY = 0, origLeft = 0, origTop = 0;
+
+        cap.addEventListener('pointerdown', (e) => {
+          if (!e.target.closest('#pip-head-drag')) return;
+          dragging = true;
+          moved = false;
+          const rect = cap.getBoundingClientRect();
+          startX = e.clientX;
+          startY = e.clientY;
+          origLeft = rect.left;
+          origTop = rect.top;
+          cap.style.right = 'auto';
+          cap.style.bottom = 'auto';
+          cap.style.left = `${origLeft}px`;
+          cap.style.top = `${origTop}px`;
+          cap.setPointerCapture(e.pointerId);
+        });
+
+        cap.addEventListener('pointermove', (e) => {
+          if (!dragging) return;
+          const dx = e.clientX - startX;
+          const dy = e.clientY - startY;
+          if (Math.abs(dx) > 4 || Math.abs(dy) > 4) moved = true;
+          const maxL = window.innerWidth - cap.offsetWidth - 8;
+          const maxT = window.innerHeight - cap.offsetHeight - 8;
+          cap.style.left = `${Math.max(8, Math.min(maxL, origLeft + dx))}px`;
+          cap.style.top = `${Math.max(8, Math.min(maxT, origTop + dy))}px`;
+        });
+
+        const end = () => {
+          if (!dragging) return;
+          dragging = false;
+          if (!moved) {
+            UI.capsuleExpanded = !UI.capsuleExpanded;
+            renderCapsule();
+          }
+        };
+        cap.addEventListener('pointerup', end);
+        cap.addEventListener('pointercancel', end);
+      }
+
+      /* =========================================================
+         NAVIGATION & GLOBAL REFRESH
+         ========================================================= */
+      const NAV_ORDER = ['home', 'analytics', 'apps', 'settings'];
+
+      function switchTab(tab) {
+        if (!NAV_ORDER.includes(tab) && tab !== 'wrapped') return;
+        UI.tab = tab;
+        const idx = NAV_ORDER.indexOf(tab);
+        const ind = document.getElementById('nav-indicator');
+        if (ind && idx >= 0) {
+          ind.style.opacity = '1';
+          ind.style.transform = `translate3d(${idx * 100}%, 0, 0)`;
+        } else if (ind) {
+          ind.style.opacity = '0';
+        }
+
+        document.querySelectorAll('.nav-btn').forEach((b) => {
+          b.classList.toggle('active', b.dataset.tab === tab);
+        });
+        document.querySelectorAll('.screen').forEach((s) => {
+          s.classList.toggle('active', s.id === `screen-${tab}`);
+        });
+
+        if (tab === 'home') renderHome();
+        else if (tab === 'analytics') renderAnalytics();
+        else if (tab === 'wrapped') renderWrapped();
+        else if (tab === 'apps') renderApps();
+        else if (tab === 'settings') renderSettings();
+
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+
+      function refreshActiveViews() {
+        if (UI.tab === 'home') renderHome();
+        else if (UI.tab === 'analytics') renderAnalytics();
+        else if (UI.tab === 'wrapped') renderWrapped();
+        else if (UI.tab === 'apps') renderAppsListOnly();
+        else if (UI.tab === 'settings') renderSettings();
+      }
+
+      /* =========================================================
+         STARTUP — Synchronous First Paint + Async Storage Hydration
+         ========================================================= */
+      function boot() {
+        try {
+          applyTheme();
+          renderHome();
+          applyCapsuleCorner();
+          renderCapsule();
+          initCapsuleDrag();
+
+          // Bottom nav listeners
+          document.querySelectorAll('.nav-btn').forEach((b) => {
+            b.addEventListener('click', () => switchTab(b.dataset.tab));
+          });
+
+          // Top-left REWIND icon sync button
+          let syncAnimTimer = null;
+          document.getElementById('btn-brand-sync')?.addEventListener('click', (e) => {
+            const btn = e.currentTarget;
+            btn.classList.remove('syncing');
+            void btn.offsetWidth;
+            btn.classList.add('syncing');
+            clearTimeout(syncAnimTimer);
+            syncAnimTimer = setTimeout(() => btn.classList.remove('syncing'), 680);
+
+            STATE.sync.pendingCount = 0;
+            STATE.sync.lastSyncAt = new Date().toISOString();
+            STORAGE.save('app_state', STATE);
+            if (UI.tab === 'settings') renderSettings();
+            toast('Synced just now');
+          });
+
+          // Quick theme toggle
+          document.getElementById('btn-theme-quick')?.addEventListener('click', () => {
+            const cur = document.documentElement.getAttribute('data-theme');
+            STATE.settings.theme = cur === 'dark' ? 'light' : 'dark';
+            applyTheme();
+            markDirtyAndSave();
+          });
+
+          // Backdrop close
+          document.getElementById('sheet-backdrop')?.addEventListener('click', (e) => {
+            if (e.target.id === 'sheet-backdrop') closeSheet();
+          });
+
+          // Keyboard nav for Wrapped
+          document.addEventListener('keydown', (e) => {
+            if (UI.spotifyStoryOpen) {
+              if (e.key === 'Escape') { closeSpotifyWrapped(); return; }
+              if (e.key === 'ArrowRight' && UI.wrappedSlide < 6) { UI.wrappedSlide++; renderSpotifyWrappedSlide(); }
+              if (e.key === 'ArrowLeft' && UI.wrappedSlide > 0) { UI.wrappedSlide--; renderSpotifyWrappedSlide(); }
+              return;
+            }
+            if (UI.tab !== 'wrapped') return;
+            if (e.key === 'ArrowRight' && UI.wrappedSlide < 6) { UI.wrappedSlide++; renderWrapped(); }
+            if (e.key === 'ArrowLeft' && UI.wrappedSlide > 0) { UI.wrappedSlide--; renderWrapped(); }
+          });
+
+          // Live 1-second timer tick for active PiP Capsule app
+          setInterval(() => {
+            if (!STATE.settings.capsuleEnabled || !UI.capsuleRunning) return;
+            const id = UI.capsuleActiveApp;
+            UI.capsuleExtraSec[id] = (UI.capsuleExtraSec[id] || 0) + 1;
+            const timerEl = document.getElementById('pip-timer-val');
+            if (timerEl) {
+              const todayKey = CALC.sortedKeys().slice(-1)[0];
+              const baseMin = STATE.records[todayKey]?.apps?.[id] || 0;
+              timerEl.textContent = fmtHMS(baseMin * 60 + UI.capsuleExtraSec[id]);
+            }
+          }, 1000);
+
+          // Async persistence hydration (never blocks first paint)
+          STORAGE.init().then(async () => {
+            const saved = await STORAGE.load('app_state');
+            if (saved && saved.apps && saved.records) {
+              STATE = saved;
+              applyTheme();
+              applyCapsuleCorner();
+              renderCapsule();
+              refreshActiveViews();
+            } else {
+              STORAGE.save('app_state', STATE);
+            }
+          }).catch(() => {});
+        } catch (err) {
+          const root = document.getElementById('app-root');
+          if (root) {
+            root.innerHTML = `<div class="error-card">
+              <h2>REWIND encountered a startup error</h2>
+              <p class="muted">${esc(err?.message || String(err))}</p>
+              <button class="btn btn-primary" onclick="location.reload()">Reload App</button>
+            </div>`;
+          }
+        }
+      }
+
+      boot();
+    })();
+  </script>
+</body>
+</html>

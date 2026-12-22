@@ -1,0 +1,6 @@
+{
+  "name": "REWIND",
+  "description": "Smart Screen Time & Digital Accountability App with Samsung One UI frosted glass design, 3-way app classification, floating PiP timer, roast engine, and Spotify-style Wrapped.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

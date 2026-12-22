@@ -1,0 +1,260 @@
+package com.example
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.model.NavTab
+import com.example.ui.RewindViewModel
+import com.example.ui.components.FloatingGlassNavCapsule
+import com.example.ui.components.RewindMeshBackground
+import com.example.ui.components.RewindTopBar
+import com.example.ui.screens.AnalyticsScreen
+import com.example.ui.screens.AppDetailSheet
+import com.example.ui.screens.AppsScreen
+import com.example.ui.screens.HomeScreen
+import com.example.ui.screens.OnboardingScreen
+import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.WrappedStoryPlayer
+import com.example.ui.theme.RewindTheme
+import kotlinx.coroutines.delay
+
+class MainActivity : ComponentActivity() {
+
+    private val viewModel: RewindViewModel by viewModels {
+        RewindViewModel.Factory(application as RewindApplication)
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
+        super.onCreate(savedInstanceState)
+
+        setContent {
+            val state by viewModel.uiState.collectAsStateWithLifecycle()
+            var toastMessage by remember { mutableStateOf<String?>(null) }
+
+            LaunchedEffect(Unit) {
+                viewModel.toastEvent.collect { msg ->
+                    toastMessage = msg
+                    delay(2600L)
+                    if (toastMessage == msg) toastMessage = null
+                }
+            }
+
+            RewindTheme(themePreference = state.preferences.themePreference) {
+                RewindMeshBackground {
+                    when {
+                        state.isLoading -> {
+                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator(color = RewindTheme.colors.accentTeal)
+                            }
+                        }
+                        !state.preferences.onboardingCompleted -> {
+                            OnboardingScreen(
+                                permissions = state.permissions,
+                                onContinueLive = viewModel::completeOnboardingLive,
+                                onExploreDemo = viewModel::startInDemoMode,
+                                onRefreshPermissions = viewModel::refreshPermissions
+                            )
+                        }
+                        else -> {
+                            // Predictive Back: secondary tabs return to Home first
+                            if (state.activeTab != NavTab.HOME && !state.wrappedState.isOpen && state.selectedAppForSheet == null) {
+                                BackHandler { viewModel.selectTab(NavTab.HOME) }
+                            }
+
+                            val scrollState = rememberScrollState()
+                            LaunchedEffect(state.activeTab) {
+                                scrollState.scrollTo(0)
+                            }
+
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .statusBarsPadding()
+                                        .verticalScroll(scrollState)
+                                        .padding(horizontal = 14.dp)
+                                        .widthIn(max = 560.dp)
+                                        .align(Alignment.TopCenter)
+                                ) {
+                                    RewindTopBar(
+                                        isDemoMode = state.preferences.demoModeEnabled,
+                                        onSyncClick = viewModel::triggerSync
+                                    )
+                                    Spacer(Modifier.height(10.dp))
+
+                                    AnimatedContent(
+                                        targetState = state.activeTab,
+                                        transitionSpec = {
+                                            (fadeIn(tween(240)) + slideInVertically { it / 28 }) togetherWith
+                                                (fadeOut(tween(150)) + slideOutVertically { -it / 40 })
+                                        },
+                                        label = "tabTransition"
+                                    ) { tab ->
+                                        when (tab) {
+                                            NavTab.HOME -> HomeScreen(
+                                                state = state,
+                                                loadIcon = viewModel::loadAppIcon,
+                                                onRefreshRoast = viewModel::refreshRoast,
+                                                onOpenAppDetail = viewModel::openAppDetail,
+                                                onManageApps = { viewModel.selectTab(NavTab.APPS) },
+                                                onEnableDemo = { viewModel.setDemoMode(true) }
+                                            )
+                                            NavTab.ANALYTICS -> AnalyticsScreen(
+                                                state = state,
+                                                loadIcon = viewModel::loadAppIcon,
+                                                onSelectPreset = viewModel::selectAnalyticsPreset,
+                                                onApplyCustomRange = viewModel::applyCustomDateRange,
+                                                onToggleWrappedLockPreview = viewModel::toggleWrappedLockPreview,
+                                                onOpenWrapped = viewModel::openWrapped,
+                                                onOpenAppDetail = viewModel::openAppDetail
+                                            )
+                                            NavTab.APPS -> AppsScreen(
+                                                state = state,
+                                                loadIcon = viewModel::loadAppIcon,
+                                                onOpenAppDetail = viewModel::openAppDetail,
+                                                onToggleCapsule = viewModel::setCapsuleEnabled,
+                                                onSelectCorner = viewModel::setCapsuleCorner,
+                                                onUpdateAppLimit = viewModel::setAppLimit,
+                                                onUnpinApp = { pkg -> viewModel.setAppPinned(pkg, false) }
+                                            )
+                                            NavTab.SETTINGS -> SettingsScreen(
+                                                state = state,
+                                                onDailyLimitChange = viewModel::setDailyWastedLimit,
+                                                onToggleCapsule = viewModel::setCapsuleEnabled,
+                                                onCapsuleAutoSwitch = viewModel::setCapsuleAutoSwitch,
+                                                onCapsuleOpacity = viewModel::setCapsuleOpacity,
+                                                onCapsuleScale = viewModel::setCapsuleScale,
+                                                onCapsuleCorner = viewModel::setCapsuleCorner,
+                                                onRoastTone = viewModel::setRoastTone,
+                                                onTheme = viewModel::setTheme,
+                                                onDemoMode = viewModel::setDemoMode,
+                                                onSyncNow = viewModel::triggerSync,
+                                                onExportJson = viewModel::generateJsonBackup,
+                                                onExportCsv = viewModel::generateCsvBackup,
+                                                onImportBackup = viewModel::importBackup,
+                                                onRefreshPermissions = viewModel::refreshPermissions,
+                                                onResetDemoData = viewModel::resetDemoData,
+                                                onToast = viewModel::emitToast
+                                            )
+                                        }
+                                    }
+
+                                    // Reserve space above floating frosted-glass capsule nav
+                                    Spacer(Modifier.height(106.dp))
+                                }
+
+                                // Light Frosted-Glass Floating Bottom Navigation Capsule
+                                FloatingGlassNavCapsule(
+                                    activeTab = state.activeTab,
+                                    onSelectTab = viewModel::selectTab,
+                                    modifier = Modifier.align(Alignment.BottomCenter)
+                                )
+
+                                // Floating One UI Confirmation Toast Pill
+                                AnimatedVisibility(
+                                    visible = toastMessage != null,
+                                    enter = fadeIn(tween(180)) + slideInVertically { it / 2 },
+                                    exit = fadeOut(tween(180)) + slideOutVertically { it / 2 },
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .navigationBarsPadding()
+                                        .padding(bottom = 86.dp, start = 24.dp, end = 24.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .shadow(12.dp, CircleShape)
+                                            .clip(CircleShape)
+                                            .background(RewindTheme.colors.textPrimary)
+                                            .padding(horizontal = 18.dp, vertical = 10.dp)
+                                    ) {
+                                        Text(
+                                            text = toastMessage.orEmpty(),
+                                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                            color = MaterialTheme.colorScheme.background
+                                        )
+                                    }
+                                }
+
+                                // App Detail Bottom Sheet
+                                state.selectedAppForSheet?.let { app ->
+                                    val iconBmp = remember(app.packageName, state.preferences.demoModeEnabled) {
+                                        if (state.preferences.demoModeEnabled) null else viewModel.loadAppIcon(app.packageName)
+                                    }
+                                    AppDetailSheet(
+                                        app = app,
+                                        history = state.selectedAppHistory,
+                                        iconBitmap = iconBmp,
+                                        onDismiss = viewModel::closeAppDetail,
+                                        onChangeCategory = { cat -> viewModel.setAppCategory(app.packageName, cat) },
+                                        onChangeLimit = { lim -> viewModel.setAppLimit(app.packageName, lim) },
+                                        onTogglePin = { pin -> viewModel.setAppPinned(app.packageName, pin) }
+                                    )
+                                }
+
+                                // Full-Screen Spotify-Style Wrapped Story Player
+                                AnimatedVisibility(
+                                    visible = state.wrappedState.isOpen,
+                                    enter = fadeIn(tween(220)),
+                                    exit = fadeOut(tween(180))
+                                ) {
+                                    WrappedStoryPlayer(
+                                        wrappedState = state.wrappedState,
+                                        onClose = viewModel::closeWrapped,
+                                        onShare = viewModel::shareWrappedCard
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        viewModel.refreshPermissions()
+    }
+}
