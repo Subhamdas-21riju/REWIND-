@@ -27,9 +27,13 @@ class AndroidUsageDataProvider(
 
     override val sourceId: String = "LIVE"
 
-    private val iconCache = object : LruCache<String, Bitmap>(64) {}
+    private val iconCache = object : LruCache<String, Bitmap>(128) {}
     private var lastEventTimestampMs: Long = 0L
     private var lastKnownForegroundPkg: String? = null
+    @Volatile
+    private var cachedLaunchableApps: Map<String, String> = emptyMap()
+    @Volatile
+    private var cachedLaunchableAtMs: Long = 0L
 
     fun resetForegroundTracking() {
         lastEventTimestampMs = 0L
@@ -47,7 +51,7 @@ class AndroidUsageDataProvider(
         "khan", "slack", "teams", "zoom", "adobe.reader", "pdf", "medium", "linkedin"
     )
 
-    override suspend fun fetchHistory(daysBack: Int): UsageSnapshotPayload = withContext(Dispatchers.IO) {
+    override suspend fun fetchHistory(daysBack: Int, knownApps: Map<String, String>): UsageSnapshotPayload = withContext(Dispatchers.IO) {
         if (!PermissionHelper.hasUsageStatsPermission(context)) {
             return@withContext UsageSnapshotPayload(
                 source = sourceId,
@@ -63,6 +67,11 @@ class AndroidUsageDataProvider(
 
         val pm = context.packageManager
         val launchableMap = loadLaunchableApps(pm)
+        // Merge saved known apps + currently installed apps so deleted/reinstalled apps never lose residual events
+        val trackedAppNames = LinkedHashMap<String, String>(knownApps.size + launchableMap.size).apply {
+            putAll(knownApps)
+            putAll(launchableMap)
+        }
         val selfPkg = context.packageName
 
         val dailyUsage = mutableListOf<DailyAppUsage>()
@@ -105,14 +114,14 @@ class AndroidUsageDataProvider(
                         UsageEvents.Event.SCREEN_NON_INTERACTIVE -> {
                             lastScreenInteractive = false
                             activeStart.entries.forEach { (openPkg, openedAt) ->
-                                if (openPkg != selfPkg && launchableMap.containsKey(openPkg)) {
+                                if (openPkg != selfPkg && trackedAppNames.containsKey(openPkg)) {
                                     accumulateDuration(openPkg, openedAt, ts, appMillis, hourMillis)
                                 }
                             }
                             activeStart.clear()
                         }
                         UsageEvents.Event.ACTIVITY_RESUMED -> {
-                            if (pkg != selfPkg && launchableMap.containsKey(pkg) && lastScreenInteractive) {
+                            if (pkg != selfPkg && trackedAppNames.containsKey(pkg) && lastScreenInteractive) {
                                 activeStart[pkg] = ts
                                 appOpens[pkg] = (appOpens[pkg] ?: 0) + 1
                             }
@@ -120,7 +129,7 @@ class AndroidUsageDataProvider(
                         UsageEvents.Event.ACTIVITY_PAUSED,
                         UsageEvents.Event.ACTIVITY_STOPPED -> {
                             val openedAt = activeStart.remove(pkg)
-                            if (openedAt != null && pkg != selfPkg && launchableMap.containsKey(pkg)) {
+                            if (openedAt != null && pkg != selfPkg && trackedAppNames.containsKey(pkg)) {
                                 accumulateDuration(pkg, openedAt, ts, appMillis, hourMillis)
                             }
                         }
@@ -128,7 +137,7 @@ class AndroidUsageDataProvider(
                 }
                 // Flush still-open activities up to window end
                 activeStart.entries.forEach { (openPkg, openedAt) ->
-                    if (openPkg != selfPkg && launchableMap.containsKey(openPkg)) {
+                    if (openPkg != selfPkg && trackedAppNames.containsKey(openPkg)) {
                         accumulateDuration(openPkg, openedAt, end, appMillis, hourMillis)
                     }
                 }
@@ -141,7 +150,7 @@ class AndroidUsageDataProvider(
                 }.getOrNull().orEmpty()
                 stats.forEach { stat ->
                     val pkg = stat.packageName ?: return@forEach
-                    if (pkg != selfPkg && launchableMap.containsKey(pkg) && stat.totalTimeInForeground > 0L) {
+                    if (pkg != selfPkg && trackedAppNames.containsKey(pkg) && stat.totalTimeInForeground > 0L) {
                         appMillis[pkg] = maxOf(appMillis[pkg] ?: 0L, stat.totalTimeInForeground)
                         if (appOpens[pkg] == null) appOpens[pkg] = 1
                     }
@@ -182,8 +191,8 @@ class AndroidUsageDataProvider(
             }
         }
 
-        // Build metadata for all launchable apps (prioritizing used ones)
-        val apps = launchableMap.entries.map { (pkg, label) ->
+        // Build metadata for all tracked & installed launchable apps
+        val apps = trackedAppNames.entries.map { (pkg, label) ->
             val defaultCategory = inferCategory(pkg)
             val defaultLimit = if (defaultCategory == AppCategory.WASTED) 45 else 0
             AppMeta(
@@ -266,6 +275,8 @@ class AndroidUsageDataProvider(
         return lastKnownForegroundPkg
     }
 
+    fun getCachedIcon(packageName: String): Bitmap? = iconCache.get(packageName)
+
     fun loadAppIcon(packageName: String): Bitmap? {
         iconCache.get(packageName)?.let { return it }
         val pm = context.packageManager
@@ -277,7 +288,7 @@ class AndroidUsageDataProvider(
             }.getOrNull()
             ?: return null
         return runCatching {
-            drawableToBitmap(drawable, 144).also { iconCache.put(packageName, it) }
+            drawableToBitmap(drawable, 112).also { iconCache.put(packageName, it) }
         }.getOrNull()
     }
 
@@ -321,6 +332,10 @@ class AndroidUsageDataProvider(
     }
 
     private fun loadLaunchableApps(pm: PackageManager): Map<String, String> {
+        val now = System.currentTimeMillis()
+        if (cachedLaunchableApps.isNotEmpty() && now - cachedLaunchableAtMs < 60_000L) {
+            return cachedLaunchableApps
+        }
         val intent = Intent(Intent.ACTION_MAIN, null).apply {
             addCategory(Intent.CATEGORY_LAUNCHER)
         }
@@ -336,6 +351,8 @@ class AndroidUsageDataProvider(
             val label = info.loadLabel(pm)?.toString()?.takeIf { it.isNotBlank() } ?: pkg
             map[pkg] = label
         }
+        cachedLaunchableApps = map
+        cachedLaunchableAtMs = now
         return map
     }
 

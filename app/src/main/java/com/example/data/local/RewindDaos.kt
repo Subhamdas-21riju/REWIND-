@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -31,6 +32,9 @@ interface AppMetaDao {
 
     @Query("UPDATE app_meta SET isPinnedToCapsule = :pinned, updatedAt = :updatedAt WHERE packageName = :packageName")
     suspend fun updatePinned(packageName: String, pinned: Boolean, updatedAt: Long)
+
+    @Query("DELETE FROM app_meta WHERE packageName NOT IN (SELECT DISTINCT packageName FROM daily_usage WHERE source = 'LIVE')")
+    suspend fun clearNonLiveApps()
 }
 
 @Dao
@@ -64,6 +68,33 @@ interface UsageDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertHourlyUsage(items: List<HourlyUsageEntity>)
+
+    @Transaction
+    suspend fun upsertSnapshot(
+        dailyUsage: List<DailyUsageEntity>,
+        dailySummaries: List<DailySummaryEntity>,
+        hourlyUsage: List<HourlyUsageEntity>
+    ) {
+        if (dailyUsage.isNotEmpty()) upsertDailyUsage(dailyUsage)
+        if (dailySummaries.isNotEmpty()) upsertDailySummaries(dailySummaries)
+        if (hourlyUsage.isNotEmpty()) upsertHourlyUsage(hourlyUsage)
+    }
+
+    @Transaction
+    suspend fun replaceSourceSnapshot(
+        source: String,
+        forceClear: Boolean,
+        dailyUsage: List<DailyUsageEntity>,
+        dailySummaries: List<DailySummaryEntity>,
+        hourlyUsage: List<HourlyUsageEntity>
+    ) {
+        if (forceClear) {
+            clearDailyUsage(source)
+            clearDailySummaries(source)
+            clearHourlyUsage(source)
+        }
+        upsertSnapshot(dailyUsage, dailySummaries, hourlyUsage)
+    }
 
     @Query("DELETE FROM daily_usage WHERE source = :source")
     suspend fun clearDailyUsage(source: String)

@@ -8,12 +8,16 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -54,6 +58,7 @@ import com.example.ui.components.AppBadgeIcon
 import com.example.ui.components.OneUiCard
 import com.example.ui.components.OneUiFilterChip
 import com.example.ui.components.StaggeredEntrance
+import com.example.ui.components.rememberAppIcon
 import com.example.ui.theme.RewindTheme
 import kotlin.math.roundToInt
 
@@ -63,6 +68,7 @@ private enum class AppsFilterMode { ALL, WASTED, PRODUCTIVE, NORMAL, CAPSULE }
 fun AppsScreen(
     state: RewindUiState,
     loadIcon: (String) -> Bitmap?,
+    getCachedIcon: (String) -> Bitmap? = { null },
     onOpenAppDetail: (String) -> Unit,
     onToggleCapsule: (Boolean) -> Unit,
     onSelectCorner: (CapsuleCorner) -> Unit,
@@ -95,98 +101,105 @@ fun AppsScreen(
         }
     }
 
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = 106.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         // Live Search Bar
-        StaggeredEntrance(0) {
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                placeholder = { Text("Search installed apps...", style = MaterialTheme.typography.bodyMedium, color = c.textTertiary) },
-                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = c.textTertiary) },
-                singleLine = true,
-                shape = CircleShape,
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = c.surfaceGlass,
-                    unfocusedContainerColor = c.surfaceGlass,
-                    focusedBorderColor = c.accentTeal,
-                    unfocusedBorderColor = c.border
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("apps_search_input")
-            )
+        item(key = "apps_search") {
+            StaggeredEntrance(0) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = { Text("Search installed apps...", style = MaterialTheme.typography.bodyMedium, color = c.textTertiary) },
+                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = c.textTertiary) },
+                    singleLine = true,
+                    shape = CircleShape,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = c.surfaceGlass,
+                        unfocusedContainerColor = c.surfaceGlass,
+                        focusedBorderColor = c.accentTeal,
+                        unfocusedBorderColor = c.border
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("apps_search_input")
+                )
+            }
         }
 
         // Filter Chips Row
-        StaggeredEntrance(1) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OneUiFilterChip("All Apps", filterMode == AppsFilterMode.ALL, { filterMode = AppsFilterMode.ALL }, testTag = "chip_all_apps")
-                OneUiFilterChip("Wasted Apps", filterMode == AppsFilterMode.WASTED, { filterMode = AppsFilterMode.WASTED }, testTag = "chip_wasted_apps")
-                OneUiFilterChip("Productive Apps", filterMode == AppsFilterMode.PRODUCTIVE, { filterMode = AppsFilterMode.PRODUCTIVE }, testTag = "chip_productive_apps")
-                OneUiFilterChip("Floating Capsule", filterMode == AppsFilterMode.CAPSULE, { filterMode = AppsFilterMode.CAPSULE }, testTag = "chip_floating_capsule")
+        item(key = "apps_chips") {
+            StaggeredEntrance(1) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OneUiFilterChip("All Apps", filterMode == AppsFilterMode.ALL, { filterMode = AppsFilterMode.ALL }, testTag = "chip_all_apps")
+                    OneUiFilterChip("Wasted Apps", filterMode == AppsFilterMode.WASTED, { filterMode = AppsFilterMode.WASTED }, testTag = "chip_wasted_apps")
+                    OneUiFilterChip("Productive Apps", filterMode == AppsFilterMode.PRODUCTIVE, { filterMode = AppsFilterMode.PRODUCTIVE }, testTag = "chip_productive_apps")
+                    OneUiFilterChip("Floating Capsule", filterMode == AppsFilterMode.CAPSULE, { filterMode = AppsFilterMode.CAPSULE }, testTag = "chip_floating_capsule")
+                }
             }
         }
 
         // 3 Interactive Category Summary Tiles (Productive, Wasted, Normal)
-        StaggeredEntrance(2) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                CategorySummaryTile(
-                    label = "Productive",
-                    duration = DurationFormatter.formatMinutes(today.productiveMinutes),
-                    count = prodCount,
-                    dotColor = c.productive,
-                    selected = filterMode == AppsFilterMode.PRODUCTIVE,
-                    activeBg = c.productiveBg,
-                    onClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        filterMode = if (filterMode == AppsFilterMode.PRODUCTIVE) AppsFilterMode.ALL else AppsFilterMode.PRODUCTIVE
-                    },
-                    modifier = Modifier.weight(1f)
-                )
-                CategorySummaryTile(
-                    label = "Wasted",
-                    duration = DurationFormatter.formatMinutes(today.wastedMinutes),
-                    count = wastedCount,
-                    dotColor = c.wasted,
-                    selected = filterMode == AppsFilterMode.WASTED,
-                    activeBg = c.wastedBg,
-                    valueColor = c.wasted,
-                    onClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        filterMode = if (filterMode == AppsFilterMode.WASTED) AppsFilterMode.ALL else AppsFilterMode.WASTED
-                    },
-                    modifier = Modifier.weight(1f)
-                )
-                CategorySummaryTile(
-                    label = "Normal",
-                    duration = DurationFormatter.formatMinutes(today.neutralMinutes),
-                    count = normalCount,
-                    dotColor = c.neutral,
-                    selected = filterMode == AppsFilterMode.NORMAL,
-                    activeBg = c.surfaceMuted,
-                    onClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        filterMode = if (filterMode == AppsFilterMode.NORMAL) AppsFilterMode.ALL else AppsFilterMode.NORMAL
-                    },
-                    modifier = Modifier.weight(1f)
-                )
+        item(key = "apps_summary_tiles") {
+            StaggeredEntrance(2) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    CategorySummaryTile(
+                        label = "Productive",
+                        duration = DurationFormatter.formatMinutes(today.productiveMinutes),
+                        count = prodCount,
+                        dotColor = c.productive,
+                        selected = filterMode == AppsFilterMode.PRODUCTIVE,
+                        activeBg = c.productiveBg,
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            filterMode = if (filterMode == AppsFilterMode.PRODUCTIVE) AppsFilterMode.ALL else AppsFilterMode.PRODUCTIVE
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    CategorySummaryTile(
+                        label = "Wasted",
+                        duration = DurationFormatter.formatMinutes(today.wastedMinutes),
+                        count = wastedCount,
+                        dotColor = c.wasted,
+                        selected = filterMode == AppsFilterMode.WASTED,
+                        activeBg = c.wastedBg,
+                        valueColor = c.wasted,
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            filterMode = if (filterMode == AppsFilterMode.WASTED) AppsFilterMode.ALL else AppsFilterMode.WASTED
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    CategorySummaryTile(
+                        label = "Normal",
+                        duration = DurationFormatter.formatMinutes(today.neutralMinutes),
+                        count = normalCount,
+                        dotColor = c.neutral,
+                        selected = filterMode == AppsFilterMode.NORMAL,
+                        activeBg = c.surfaceMuted,
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            filterMode = if (filterMode == AppsFilterMode.NORMAL) AppsFilterMode.ALL else AppsFilterMode.NORMAL
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
         }
 
         // Floating Capsule Controls Panel when Floating Capsule chip is selected
         if (filterMode == AppsFilterMode.CAPSULE) {
-            StaggeredEntrance(3) {
+            item(key = "apps_capsule_controls") {
                 OneUiCard {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -222,10 +235,9 @@ fun AppsScreen(
             }
         }
 
-        // Clean App List Rows (NO inline segmented toggles!)
-        StaggeredEntrance(4) {
-            OneUiCard {
-                if (filteredEntries.isEmpty()) {
+        if (filteredEntries.isEmpty()) {
+            item(key = "apps_empty") {
+                OneUiCard {
                     Text(
                         text = if (filterMode == AppsFilterMode.CAPSULE)
                             "No apps pinned yet. Tap any app in All Apps to pin it to the Floating Capsule."
@@ -234,78 +246,96 @@ fun AppsScreen(
                         color = c.textSecondary,
                         modifier = Modifier.padding(vertical = 18.dp)
                     )
-                } else {
-                    filteredEntries.forEachIndexed { idx, entry ->
-                        val bmp = remember(entry.app.packageName) {
-                            loadIcon(entry.app.packageName)
-                        }
-                        if (filterMode == AppsFilterMode.CAPSULE) {
-                            Column(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    AppBadgeIcon(app = entry.app, iconBitmap = bmp, size = 38.dp)
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(entry.app.appName, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = c.textPrimary)
-                                        Text("Today: ${DurationFormatter.formatMinutes(entry.minutes)}", style = MaterialTheme.typography.labelSmall, color = c.textSecondary)
-                                    }
-                                    TextButton(onClick = { onUnpinApp(entry.app.packageName) }) {
-                                        Text("Unpin", color = c.wasted)
-                                    }
-                                }
-                                Slider(
-                                    value = entry.app.dailyLimitMinutes.toFloat().coerceIn(0f, 180f),
-                                    onValueChange = { onUpdateAppLimit(entry.app.packageName, ((it / 5f).roundToInt() * 5)) },
-                                    valueRange = 0f..180f,
-                                    colors = SliderDefaults.colors(thumbColor = c.accentTeal, activeTrackColor = c.accentTeal)
-                                )
-                            }
-                        } else {
+                }
+            }
+        } else {
+            itemsIndexed(
+                items = filteredEntries,
+                key = { _, entry -> entry.app.packageName }
+            ) { idx, entry ->
+                val bmp = rememberAppIcon(entry.app.packageName, loadIcon, getCachedIcon)
+                val rowShape = when {
+                    filteredEntries.size == 1 -> RoundedCornerShape(24.dp)
+                    idx == 0 -> RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomStart = 12.dp, bottomEnd = 12.dp)
+                    idx == filteredEntries.lastIndex -> RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp, bottomStart = 24.dp, bottomEnd = 24.dp)
+                    else -> RoundedCornerShape(14.dp)
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(rowShape)
+                        .background(c.surfaceGlass)
+                        .border(1.dp, c.border, rowShape)
+                ) {
+                    if (filterMode == AppsFilterMode.CAPSULE) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp)
+                        ) {
                             Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .testTag("app_row_${entry.app.appName.lowercase().replace(" ", "_")}")
-                                    .clickable { onOpenAppDetail(entry.app.packageName) }
-                                    .padding(vertical = 11.dp, horizontal = 4.dp),
+                                modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                AppBadgeIcon(app = entry.app, iconBitmap = bmp, size = 40.dp)
-                                Row(
-                                    modifier = Modifier.weight(1f),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Text(
-                                        text = entry.app.appName,
-                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = c.textPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    if (entry.app.isPinnedToCapsule) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(7.dp)
-                                                .clip(CircleShape)
-                                                .background(c.accentTeal)
-                                        )
-                                    }
+                                AppBadgeIcon(app = entry.app, iconBitmap = bmp, size = 38.dp)
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(entry.app.appName, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = c.textPrimary)
+                                    Text("Today: ${DurationFormatter.formatMinutes(entry.minutes)}", style = MaterialTheme.typography.labelSmall, color = c.textSecondary)
                                 }
-                                Text(
-                                    text = DurationFormatter.formatMinutes(entry.minutes),
-                                    style = MaterialTheme.typography.bodyMedium.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        fontFeatureSettings = "tnum"
-                                    ),
-                                    color = if (entry.app.category == AppCategory.WASTED) c.wasted else c.textPrimary
-                                )
+                                TextButton(onClick = { onUnpinApp(entry.app.packageName) }) {
+                                    Text("Unpin", color = c.wasted)
+                                }
                             }
+                            Slider(
+                                value = entry.app.dailyLimitMinutes.toFloat().coerceIn(0f, 180f),
+                                onValueChange = { onUpdateAppLimit(entry.app.packageName, ((it / 5f).roundToInt() * 5)) },
+                                valueRange = 0f..180f,
+                                colors = SliderDefaults.colors(thumbColor = c.accentTeal, activeTrackColor = c.accentTeal)
+                            )
                         }
-                        if (idx < filteredEntries.lastIndex) HorizontalDivider(color = c.border)
+                    } else {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("app_row_${entry.app.appName.lowercase().replace(" ", "_")}")
+                                .clickable { onOpenAppDetail(entry.app.packageName) }
+                                .padding(vertical = 12.dp, horizontal = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            AppBadgeIcon(app = entry.app, iconBitmap = bmp, size = 40.dp)
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = entry.app.appName,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = c.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (entry.app.isPinnedToCapsule) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(7.dp)
+                                            .clip(CircleShape)
+                                            .background(c.accentTeal)
+                                    )
+                                }
+                            }
+                            Text(
+                                text = DurationFormatter.formatMinutes(entry.minutes),
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = if (entry.app.category == AppCategory.WASTED) c.wasted else c.textPrimary
+                            )
+                        }
                     }
                 }
             }

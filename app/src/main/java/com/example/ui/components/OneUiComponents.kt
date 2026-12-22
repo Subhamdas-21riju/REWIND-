@@ -51,11 +51,15 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.Analytics
+import androidx.compose.material.icons.rounded.ChatBubble
+import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Refresh
@@ -63,10 +67,6 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.Tag
-import androidx.compose.material.icons.rounded.ChatBubble
-import androidx.compose.material.icons.rounded.Forum
-import androidx.compose.material.icons.rounded.Movie
-import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -75,14 +75,13 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlurEffect
@@ -90,15 +89,16 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -107,6 +107,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
@@ -115,10 +116,10 @@ import com.example.data.model.NavTab
 import com.example.domain.RoastAlert
 import com.example.ui.theme.AccentBlue
 import com.example.ui.theme.AccentTeal
-import com.example.ui.theme.LocalReducedMotion
 import com.example.ui.theme.RewindTheme
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Ambient mesh background giving Samsung One UI cards gentle translucent depth. */
 @Composable
@@ -132,32 +133,32 @@ fun RewindMeshBackground(
         modifier = modifier
             .fillMaxSize()
             .background(bg)
-            .drawBehind {
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(c.meshTopLeft, Color.Transparent),
-                        center = Offset(size.width * 0.1f, size.height * 0.02f),
-                        radius = size.width * 0.9f
-                    ),
-                    radius = size.width * 0.9f,
-                    center = Offset(size.width * 0.1f, size.height * 0.02f)
+            .drawWithCache {
+                val r1 = size.width * 0.9f
+                val c1 = Offset(size.width * 0.1f, size.height * 0.02f)
+                val b1 = Brush.radialGradient(
+                    colors = listOf(c.meshTopLeft, Color.Transparent),
+                    center = c1,
+                    radius = r1
                 )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(c.meshTopRight, Color.Transparent),
-                        center = Offset(size.width * 0.94f, size.height * 0.10f),
-                        radius = size.width * 0.8f
-                    ),
-                    radius = size.width * 0.8f,
-                    center = Offset(size.width * 0.94f, size.height * 0.10f)
+                val r2 = size.width * 0.8f
+                val c2 = Offset(size.width * 0.94f, size.height * 0.10f)
+                val b2 = Brush.radialGradient(
+                    colors = listOf(c.meshTopRight, Color.Transparent),
+                    center = c2,
+                    radius = r2
                 )
+                onDrawBehind {
+                    drawCircle(brush = b1, radius = r1, center = c1)
+                    drawCircle(brush = b2, radius = r2, center = c2)
+                }
             }
     ) {
         content()
     }
 }
 
-/** One UI continuous squircle frosted-glass card with subtle hairline border and press feel. */
+/** One UI continuous squircle frosted-glass card with subtle hairline border and press feel (skips press state on static cards). */
 @Composable
 fun OneUiCard(
     modifier: Modifier = Modifier,
@@ -169,77 +170,88 @@ fun OneUiCard(
 ) {
     val c = RewindTheme.colors
     val shape = RoundedCornerShape(cornerRadius)
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed && onClick != null) 0.972f else 1f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
-        label = "cardScale"
-    )
-    val haptics = LocalHapticFeedback.current
+    val shadowAmbient = Color.Black.copy(alpha = if (c.isDark) 0.35f else 0.06f)
+    val shadowSpot = Color.Black.copy(alpha = if (c.isDark) 0.35f else 0.08f)
+    val elevation = if (c.isDark) 8.dp else 4.dp
 
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .shadow(
-                elevation = if (c.isDark) 8.dp else 4.dp,
-                shape = shape,
-                ambientColor = Color.Black.copy(alpha = if (c.isDark) 0.35f else 0.06f),
-                spotColor = Color.Black.copy(alpha = if (c.isDark) 0.35f else 0.08f)
-            )
-            .clip(shape)
-            .background(containerColor)
-            .border(1.dp, c.border, shape)
-            .then(
-                if (onClick != null) {
-                    Modifier.clickable(
-                        interactionSource = interactionSource,
-                        indication = androidx.compose.material3.ripple(),
-                        onClick = {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onClick()
-                        }
-                    )
-                } else Modifier
-            )
-            .padding(padding),
-        content = content
-    )
+    if (onClick != null) {
+        val interactionSource = remember { MutableInteractionSource() }
+        val pressed by interactionSource.collectIsPressedAsState()
+        val scale by animateFloatAsState(
+            targetValue = if (pressed) 0.972f else 1f,
+            animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+            label = "cardScale"
+        )
+        val haptics = LocalHapticFeedback.current
+        Column(
+            modifier = modifier
+                .fillMaxWidth()
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .shadow(
+                    elevation = elevation,
+                    shape = shape,
+                    ambientColor = shadowAmbient,
+                    spotColor = shadowSpot
+                )
+                .clip(shape)
+                .background(containerColor)
+                .border(1.dp, c.border, shape)
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = androidx.compose.material3.ripple(),
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onClick()
+                    }
+                )
+                .padding(padding),
+            content = content
+        )
+    } else {
+        Column(
+            modifier = modifier
+                .fillMaxWidth()
+                .shadow(
+                    elevation = elevation,
+                    shape = shape,
+                    ambientColor = shadowAmbient,
+                    spotColor = shadowSpot
+                )
+                .clip(shape)
+                .background(containerColor)
+                .border(1.dp, c.border, shape)
+                .padding(padding),
+            content = content
+        )
+    }
 }
 
-/** Staggered card entrance animation tuned for 90Hz/120Hz fluidity. */
+/** Silky GPU-layer entrance animation for top-of-screen cards with zero scroll stutter. */
 @Composable
 fun StaggeredEntrance(
     index: Int,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
-    val reduced = LocalReducedMotion.current
-    var visible by remember { mutableStateOf(reduced) }
-    LaunchedEffect(Unit) {
-        if (!reduced) {
-            delay((index.coerceAtMost(8) * 36L))
-            visible = true
-        }
+    if (index > 2) {
+        Box(modifier = modifier) { content() }
+        return
     }
-    val alpha by animateFloatAsState(
-        targetValue = if (visible) 1f else 0f,
-        animationSpec = tween(durationMillis = if (reduced) 0 else 290, easing = FastOutSlowInEasing),
-        label = "staggerAlpha"
-    )
-    val translationY by animateFloatAsState(
-        targetValue = if (visible) 0f else 28f,
-        animationSpec = spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow),
-        label = "staggerY"
-    )
+    val progress = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        progress.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing)
+        )
+    }
     Box(
         modifier = modifier.graphicsLayer {
-            this.alpha = alpha
-            this.translationY = translationY
+            val p = progress.value
+            alpha = 0.72f + (0.28f * p)
+            translationY = (1f - p) * 10.dp.toPx()
         }
     ) {
         content()
@@ -356,30 +368,33 @@ fun RewindTopBar(
     }
 }
 
-/** Frosted-glass Samsung One UI floating bottom navigation capsule with real-time backdrop blur (API 31+) and icon + label tabs. */
+/** Non-recomposing coordinate holder for 120fps clipped backdrop blur. */
+class BackdropOffsetHolder {
+    var rootOffset: Offset = Offset.Zero
+    var rootReady: Boolean = false
+}
+
+/** Real frosted-glass blurred floating bottom navigation capsule (blurs ONLY the small 368x66dp pill region for 120fps). */
 @Composable
 fun FloatingGlassNavCapsule(
     activeTab: NavTab,
     onSelectTab: (NavTab) -> Unit,
-    modifier: Modifier = Modifier,
     backdropLayer: GraphicsLayer? = null,
-    backdropOffset: Offset = Offset.Zero
+    backdropOffsets: BackdropOffsetHolder? = null,
+    modifier: Modifier = Modifier
 ) {
     val c = RewindTheme.colors
     val tabs = remember { NavTab.entries }
     val activeIdx = tabs.indexOf(activeTab).coerceAtLeast(0)
     val haptics = LocalHapticFeedback.current
-    val density = LocalDensity.current
-    var pillOrigin by remember { mutableStateOf(Offset.Zero) }
-
-    val blurRadiusPx = with(density) { 26.dp.toPx() }
-    val blurEffect = remember(blurRadiusPx) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            BlurEffect(blurRadiusPx, blurRadiusPx, TileMode.Clamp)
-        } else {
-            null
+    val pillBlurLayer = rememberGraphicsLayer()
+    val pillCoords = remember {
+        object {
+            var pos: Offset = Offset.Zero
+            var ready: Boolean = false
         }
     }
+    val supportsBackdropBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && backdropLayer != null
 
     Box(
         modifier = modifier
@@ -389,38 +404,57 @@ fun FloatingGlassNavCapsule(
         contentAlignment = Alignment.Center
     ) {
         val surfaceColor = MaterialTheme.colorScheme.surface
-        val hasRealBlur = backdropLayer != null && blurEffect != null
-        val glassFillBrush = remember(c.isDark, c.navGlass, surfaceColor, hasRealBlur) {
-            if (c.isDark) {
-                Brush.verticalGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = if (hasRealBlur) 0.11f else 0.14f),
-                        c.navGlass.copy(alpha = if (hasRealBlur) 0.44f else 0.72f),
-                        surfaceColor.copy(alpha = if (hasRealBlur) 0.52f else 0.80f)
+        val glassFillBrush = remember(c.isDark, c.navGlass, surfaceColor, supportsBackdropBlur) {
+            if (supportsBackdropBlur) {
+                if (c.isDark) {
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.13f),
+                            c.navGlass.copy(alpha = 0.56f),
+                            surfaceColor.copy(alpha = 0.64f)
+                        )
                     )
-                )
+                } else {
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.62f),
+                            c.navGlass.copy(alpha = 0.52f),
+                            surfaceColor.copy(alpha = 0.46f)
+                        )
+                    )
+                }
             } else {
-                Brush.verticalGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = if (hasRealBlur) 0.58f else 0.82f),
-                        c.navGlass.copy(alpha = if (hasRealBlur) 0.42f else 0.66f),
-                        surfaceColor.copy(alpha = if (hasRealBlur) 0.34f else 0.56f)
+                if (c.isDark) {
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.14f),
+                            c.navGlass.copy(alpha = 0.86f),
+                            surfaceColor.copy(alpha = 0.92f)
+                        )
                     )
-                )
+                } else {
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.92f),
+                            c.navGlass.copy(alpha = 0.84f),
+                            surfaceColor.copy(alpha = 0.78f)
+                        )
+                    )
+                }
             }
         }
         val glassSheenBrush = remember(c.isDark) {
             Brush.linearGradient(
                 colors = if (c.isDark) {
                     listOf(
-                        Color.White.copy(alpha = 0.16f),
-                        Color.White.copy(alpha = 0.04f),
+                        Color.White.copy(alpha = 0.15f),
+                        Color.White.copy(alpha = 0.03f),
                         Color.Transparent
                     )
                 } else {
                     listOf(
-                        Color.White.copy(alpha = 0.62f),
-                        Color.White.copy(alpha = 0.16f),
+                        Color.White.copy(alpha = 0.52f),
+                        Color.White.copy(alpha = 0.10f),
                         Color.Transparent
                     )
                 }
@@ -431,14 +465,14 @@ fun FloatingGlassNavCapsule(
                 colors = if (c.isDark) {
                     listOf(
                         Color.White.copy(alpha = 0.36f),
-                        Color.White.copy(alpha = 0.12f),
+                        Color.White.copy(alpha = 0.11f),
                         Color.White.copy(alpha = 0.18f)
                     )
                 } else {
                     listOf(
                         Color.White.copy(alpha = 0.96f),
                         c.textPrimary.copy(alpha = 0.09f),
-                        c.textPrimary.copy(alpha = 0.15f)
+                        c.textPrimary.copy(alpha = 0.16f)
                     )
                 }
             )
@@ -448,163 +482,186 @@ fun FloatingGlassNavCapsule(
                 Brush.verticalGradient(
                     colors = listOf(
                         Color.White.copy(alpha = 0.18f),
-                        c.accentTeal.copy(alpha = 0.22f)
+                        c.accentTeal.copy(alpha = 0.24f)
                     )
                 )
             } else {
                 Brush.verticalGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = 0.84f),
+                        Color.White.copy(alpha = 0.86f),
                         c.accentTeal.copy(alpha = 0.16f)
                     )
                 )
             }
         }
         val activePillBorder = remember(c.isDark) {
-            if (c.isDark) Color.White.copy(alpha = 0.20f) else Color.White.copy(alpha = 0.92f)
+            if (c.isDark) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.92f)
         }
 
-        // Full-bleed frosted pill shell (clip applied outside so the blur fills edge-to-edge)
-        Box(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 368.dp)
                 .height(66.dp)
-                .onGloballyPositioned { pillOrigin = it.positionInRoot() }
+                .onGloballyPositioned { coords ->
+                    pillCoords.pos = coords.positionInRoot()
+                    pillCoords.ready = true
+                }
                 .shadow(
-                    elevation = if (c.isDark) 22.dp else 14.dp,
+                    elevation = if (c.isDark) 20.dp else 12.dp,
                     shape = CircleShape,
-                    ambientColor = Color.Black.copy(alpha = if (c.isDark) 0.55f else 0.16f),
-                    spotColor = Color.Black.copy(alpha = if (c.isDark) 0.55f else 0.18f)
+                    ambientColor = Color.Black.copy(alpha = if (c.isDark) 0.50f else 0.14f),
+                    spotColor = Color.Black.copy(alpha = if (c.isDark) 0.50f else 0.16f)
                 )
                 .clip(CircleShape)
-        ) {
-            // Layer 1: Live blurred backdrop pixels sampled from behind this pill
-            if (backdropLayer != null && blurEffect != null) {
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .graphicsLayer {
-                            renderEffect = blurEffect
-                            clip = false
-                        }
-                        .drawBehind {
-                            if (backdropLayer.size.width > 0 && backdropLayer.size.height > 0) {
-                                val dx = -(pillOrigin.x - backdropOffset.x)
-                                val dy = -(pillOrigin.y - backdropOffset.y)
-                                translate(left = dx, top = dy) {
-                                    drawLayer(backdropLayer)
+                .drawWithCache {
+                    val scaleFactor = 0.35f
+                    val bw = (size.width * scaleFactor).toInt().coerceAtLeast(1)
+                    val bh = (size.height * scaleFactor).toInt().coerceAtLeast(1)
+                    val blurPx = 9.dp.toPx()
+                    val cachedBlurEffect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        BlurEffect(
+                            radiusX = blurPx,
+                            radiusY = blurPx,
+                            edgeTreatment = TileMode.Clamp
+                        )
+                    } else null
+                    onDrawBehind {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                            cachedBlurEffect != null &&
+                            backdropLayer != null &&
+                            backdropOffsets != null &&
+                            backdropOffsets.rootReady &&
+                            pillCoords.ready
+                        ) {
+                            val dx = pillCoords.pos.x - backdropOffsets.rootOffset.x
+                            val dy = pillCoords.pos.y - backdropOffsets.rootOffset.y
+                            pillBlurLayer.record(size = IntSize(bw, bh)) {
+                                scale(scaleFactor, scaleFactor, pivot = Offset.Zero) {
+                                    translate(left = -dx, top = -dy) {
+                                        drawLayer(backdropLayer)
+                                    }
                                 }
                             }
+                            if (pillBlurLayer.renderEffect !== cachedBlurEffect) {
+                                pillBlurLayer.renderEffect = cachedBlurEffect
+                            }
+                            scale(1f / scaleFactor, 1f / scaleFactor, pivot = Offset.Zero) {
+                                drawLayer(pillBlurLayer)
+                            }
                         }
-                )
-            }
-
-            // Layer 2: Translucent frosted glass tint + specular sheen + hairline rim border
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .background(glassFillBrush)
-                    .background(glassSheenBrush)
-                    .border(1.dp, glassRimBrush, CircleShape)
+                    }
+                }
+                .background(glassFillBrush)
+                .background(glassSheenBrush)
+                .border(1.dp, glassRimBrush, CircleShape)
+                .padding(5.dp)
+        ) {
+            val slotWidth = maxWidth / tabs.size
+            val pillOffset by animateDpAsState(
+                targetValue = slotWidth * activeIdx,
+                animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium),
+                label = "navPillOffset"
             )
 
-            // Layer 3: Padded tab content + gliding frosted lens indicator
-            BoxWithConstraints(
+            // Frosted gliding active lens indicator
+            Box(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(5.dp)
-            ) {
-                val slotWidth = maxWidth / tabs.size
-                val pillOffset by animateDpAsState(
-                    targetValue = slotWidth * activeIdx,
-                    animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
-                    label = "navPillOffset"
-                )
+                    .offset(x = pillOffset)
+                    .width(slotWidth)
+                    .fillMaxHeight()
+                    .clip(CircleShape)
+                    .background(activePillBrush)
+                    .border(0.75.dp, activePillBorder, CircleShape)
+            )
 
-                // Frosted gliding active lens indicator
-                Box(
-                    modifier = Modifier
-                        .offset(x = pillOffset)
-                        .width(slotWidth)
-                        .fillMaxHeight()
-                        .clip(CircleShape)
-                        .background(activePillBrush)
-                        .border(0.75.dp, activePillBorder, CircleShape)
-                )
-
-                Row(modifier = Modifier.fillMaxSize()) {
-                    tabs.forEach { tab ->
-                        val selected = tab == activeTab
-                        val iconScale by animateFloatAsState(
-                            targetValue = if (selected) 1.08f else 0.96f,
-                            animationSpec = spring(dampingRatio = 0.6f, stiffness = 460f),
-                            label = "navIconScale"
-                        )
-                        val icon = when (tab) {
-                            NavTab.HOME -> if (selected) Icons.Rounded.Home else Icons.Outlined.Home
-                            NavTab.ANALYTICS -> if (selected) Icons.Rounded.Analytics else Icons.Outlined.Analytics
-                            NavTab.APPS -> if (selected) Icons.Rounded.GridView else Icons.Outlined.GridView
-                            NavTab.SETTINGS -> if (selected) Icons.Rounded.Settings else Icons.Outlined.Settings
-                        }
-                        val itemTint by animateColorAsState(
-                            targetValue = if (selected) c.accentTeal else c.textSecondary,
-                            animationSpec = tween(180),
-                            label = "navItemTint"
-                        )
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .clip(CircleShape)
-                                .testTag("nav_tab_${tab.name.lowercase()}")
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null,
-                                    onClick = {
-                                        if (!selected) {
-                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            onSelectTab(tab)
-                                        }
+            Row(modifier = Modifier.fillMaxSize()) {
+                tabs.forEach { tab ->
+                    val selected = tab == activeTab
+                    val iconScale by animateFloatAsState(
+                        targetValue = if (selected) 1.06f else 0.97f,
+                        animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
+                        label = "navIconScale"
+                    )
+                    val icon = when (tab) {
+                        NavTab.HOME -> if (selected) Icons.Rounded.Home else Icons.Outlined.Home
+                        NavTab.ANALYTICS -> if (selected) Icons.Rounded.Analytics else Icons.Outlined.Analytics
+                        NavTab.APPS -> if (selected) Icons.Rounded.GridView else Icons.Outlined.GridView
+                        NavTab.SETTINGS -> if (selected) Icons.Rounded.Settings else Icons.Outlined.Settings
+                    }
+                    val itemTint by animateColorAsState(
+                        targetValue = if (selected) c.accentTeal else c.textSecondary,
+                        animationSpec = tween(140),
+                        label = "navItemTint"
+                    )
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(CircleShape)
+                            .testTag("nav_tab_${tab.name.lowercase()}")
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = {
+                                    if (!selected) {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onSelectTab(tab)
                                     }
-                                ),
-                            contentAlignment = Alignment.Center
+                                }
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                            modifier = Modifier.padding(horizontal = 4.dp)
                         ) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center,
-                                modifier = Modifier.padding(horizontal = 4.dp)
-                            ) {
-                                Icon(
-                                    imageVector = icon,
-                                    contentDescription = tab.label,
-                                    tint = itemTint,
-                                    modifier = Modifier
-                                        .size(22.dp)
-                                        .graphicsLayer {
-                                            scaleX = iconScale
-                                            scaleY = iconScale
-                                        }
-                                )
-                                Spacer(Modifier.height(2.dp))
-                                Text(
-                                    text = tab.label,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 10.5.sp,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                                    ),
-                                    color = itemTint,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = tab.label,
+                                tint = itemTint,
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .graphicsLayer {
+                                        scaleX = iconScale
+                                        scaleY = iconScale
+                                    }
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = tab.label,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 10.5.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                ),
+                                color = itemTint,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }
             }
         }
     }
+}
+
+/** Non-blocking icon loader: hits LruCache synchronously and decodes misses on Dispatchers.IO. */
+@Composable
+fun rememberAppIcon(
+    packageName: String,
+    loadIcon: (String) -> Bitmap?,
+    getCachedIcon: (String) -> Bitmap? = { null }
+): Bitmap? {
+    val cached = remember(packageName) { getCachedIcon(packageName) }
+    val bmp by produceState(initialValue = cached, key1 = packageName) {
+        if (value == null) {
+            value = withContext(Dispatchers.IO) { loadIcon(packageName) }
+        }
+    }
+    return bmp
 }
 
 /** Displays real Android app icon if loaded, otherwise a crisp stylized monogram/vector tile. */

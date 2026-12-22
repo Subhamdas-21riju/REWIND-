@@ -11,14 +11,17 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -56,6 +59,7 @@ import com.example.ui.components.OneUiCard
 import com.example.ui.components.RoastBannerCard
 import com.example.ui.components.ScreenTimeDonutChart
 import com.example.ui.components.StaggeredEntrance
+import com.example.ui.components.rememberAppIcon
 import com.example.ui.theme.RewindTheme
 import com.example.util.DateUtil
 import com.example.util.PermissionHelper
@@ -64,6 +68,7 @@ import com.example.util.PermissionHelper
 fun HomeScreen(
     state: RewindUiState,
     loadIcon: (String) -> Bitmap?,
+    getCachedIcon: (String) -> Bitmap? = { null },
     onRefreshRoast: () -> Unit,
     onOpenAppDetail: (String) -> Unit,
     onManageApps: () -> Unit,
@@ -104,43 +109,47 @@ fun HomeScreen(
 
     val appsByPkg = remember(state.apps) { state.apps.associateBy { it.packageName } }
 
-    Column(
-        modifier = modifier.fillMaxWidth(),
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = 106.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // Permission prompt card if live mode & Usage Access missing
         if (!state.preferences.demoModeEnabled && !state.permissions.usageAccessGranted) {
-            StaggeredEntrance(0) {
-                OneUiCard(containerColor = c.accentSoft) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Icon(Icons.Rounded.QueryStats, contentDescription = null, tint = c.accentTeal)
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Grant Usage Access", style = MaterialTheme.typography.titleSmall, color = c.textPrimary)
-                            Text("Enable Android Usage Access to see real screen time.", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+            item(key = "home_permission_prompt") {
+                StaggeredEntrance(0) {
+                    OneUiCard(containerColor = c.accentSoft) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Icon(Icons.Rounded.QueryStats, contentDescription = null, tint = c.accentTeal)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Grant Usage Access", style = MaterialTheme.typography.titleSmall, color = c.textPrimary)
+                                Text("Enable Android Usage Access to see real screen time.", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+                            }
                         }
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = { PermissionHelper.launchSafely(context, PermissionHelper.usageAccessSettingsIntent(context)) },
-                            shape = CircleShape,
-                            colors = ButtonDefaults.buttonColors(containerColor = c.accentTeal),
-                            modifier = Modifier.weight(1f)
-                        ) { Text("Open Settings", color = Color.White, style = MaterialTheme.typography.labelLarge) }
-                        Button(
-                            onClick = onEnableDemo,
-                            shape = CircleShape,
-                            colors = ButtonDefaults.buttonColors(containerColor = c.surfaceGlass),
-                            modifier = Modifier.weight(1f)
-                        ) { Text("Use Demo", color = c.textPrimary, style = MaterialTheme.typography.labelLarge) }
+                        Spacer(Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = { PermissionHelper.launchSafely(context, PermissionHelper.usageAccessSettingsIntent(context)) },
+                                shape = CircleShape,
+                                colors = ButtonDefaults.buttonColors(containerColor = c.accentTeal),
+                                modifier = Modifier.weight(1f)
+                            ) { Text("Open Settings", color = Color.White, style = MaterialTheme.typography.labelLarge) }
+                            Button(
+                                onClick = onEnableDemo,
+                                shape = CircleShape,
+                                colors = ButtonDefaults.buttonColors(containerColor = c.surfaceGlass),
+                                modifier = Modifier.weight(1f)
+                            ) { Text("Use Demo", color = c.textPrimary, style = MaterialTheme.typography.labelLarge) }
+                        }
                     }
                 }
             }
         }
 
         // TODAY'S SCREEN TIME HERO CARD (Two-column: clean left rows, right interactive Donut Chart)
-        StaggeredEntrance(1) {
-            OneUiCard(modifier = Modifier.testTag("home_today_card")) {
+        item(key = "home_today_card") {
+            StaggeredEntrance(1) {
+                OneUiCard(modifier = Modifier.testTag("home_today_card")) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -226,11 +235,13 @@ fun HomeScreen(
                         chartSize = 148.dp
                     )
                 }
+                }
             }
         }
 
         // Daily Accountability KPI Pair (Unlocks & Daily Wasted Limit)
-        StaggeredEntrance(2) {
+        item(key = "home_kpi_pair") {
+            StaggeredEntrance(2) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -297,20 +308,24 @@ fun HomeScreen(
                 }
             }
         }
+        }
 
         // Contextual Brutal Roast Banner
         state.roastAlert?.let { roast ->
-            StaggeredEntrance(3) {
-                RoastBannerCard(
-                    roast = roast,
-                    onRefreshRoast = onRefreshRoast
-                )
+            item(key = "home_roast_banner") {
+                StaggeredEntrance(3) {
+                    RoastBannerCard(
+                        roast = roast,
+                        onRefreshRoast = onRefreshRoast
+                    )
+                }
             }
         }
 
         // 24-Hour Usage Timeline
-        StaggeredEntrance(4) {
-            OneUiCard {
+        item(key = "home_hourly_timeline") {
+            StaggeredEntrance(4) {
+                OneUiCard {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -330,12 +345,14 @@ fun HomeScreen(
                     selectedHour = selectedHour,
                     onSelectHour = { selectedHour = it }
                 )
+                }
             }
         }
 
         // Top Apps Today
-        StaggeredEntrance(5) {
-            OneUiCard {
+        item(key = "home_top_apps") {
+            StaggeredEntrance(5) {
+                OneUiCard {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -364,9 +381,7 @@ fun HomeScreen(
                     )
                 } else {
                     topEntries.forEachIndexed { idx, entry ->
-                        val iconBmp = remember(entry.app.packageName) {
-                            loadIcon(entry.app.packageName)
-                        }
+                        val iconBmp = rememberAppIcon(entry.app.packageName, loadIcon, getCachedIcon)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -408,6 +423,7 @@ fun HomeScreen(
             }
         }
     }
+}
 }
 
 @Composable

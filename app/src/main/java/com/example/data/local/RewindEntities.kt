@@ -25,7 +25,11 @@ data class DailyUsageEntity(
     val source: String, // LIVE | DEMO
     val minutes: Int,
     val openCount: Int,
-    val updatedAt: Long
+    val updatedAt: Long,
+    val archivedMinutes: Int = 0,
+    val archivedOpens: Int = 0,
+    val lastProviderMinutes: Int = 0,
+    val lastProviderOpens: Int = 0
 )
 
 @Entity(

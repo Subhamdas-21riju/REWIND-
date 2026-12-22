@@ -9,6 +9,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -18,6 +19,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -67,6 +70,7 @@ import com.example.ui.components.OneUiCard
 import com.example.ui.components.ScreenTimeDonutChart
 import com.example.ui.components.StaggeredEntrance
 import com.example.ui.components.YearlyTrendLineChart
+import com.example.ui.components.rememberAppIcon
 import com.example.ui.theme.RewindTheme
 import com.example.ui.theme.WrappedEmerald
 import com.example.ui.theme.WrappedForest
@@ -84,6 +88,7 @@ import java.util.Calendar
 fun AnalyticsScreen(
     state: RewindUiState,
     loadIcon: (String) -> Bitmap?,
+    getCachedIcon: (String) -> Bitmap? = { null },
     onSelectPreset: (DateRangePreset) -> Unit,
     onApplyCustomRange: (String, String) -> Unit,
     onToggleWrappedLockPreview: () -> Unit,
@@ -111,12 +116,16 @@ fun AnalyticsScreen(
         else -> "More ▾"
     }
 
-    Column(
-        modifier = modifier.fillMaxWidth(),
+    val breakdownEntries = remember(stats.appEntries) { stats.appEntries.filter { it.minutes > 0 } }
+
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = 106.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // Top Segmented Date Filter Bar: Today | Week | Month | More ▾
-        StaggeredEntrance(0) {
+        item(key = "analytics_preset_bar") {
+            StaggeredEntrance(0) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -169,9 +178,11 @@ fun AnalyticsScreen(
                 }
             }
         }
+        }
 
         // TIME YOU VANISHED — Dramatic Regret Calculator Hero Card
-        StaggeredEntrance(1) {
+        item(key = "analytics_regret_hero") {
+            StaggeredEntrance(1) {
             val activeRegretMinutes = when (regretTab) {
                 "Today" -> regret.todayWasted
                 "Week" -> regret.weekWasted
@@ -258,9 +269,11 @@ fun AnalyticsScreen(
                 }
             }
         }
+        }
 
         // SPOTIFY-STYLE REWIND WRAPPED TILE (30-Day Unlock Gate)
-        StaggeredEntrance(2) {
+        item(key = "analytics_wrapped_tile") {
+            StaggeredEntrance(2) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -416,9 +429,11 @@ fun AnalyticsScreen(
                 }
             }
         }
+        }
 
         // Classification Balance Donut
-        StaggeredEntrance(3) {
+        item(key = "analytics_donut") {
+            StaggeredEntrance(3) {
             OneUiCard {
                 Text("Classification Balance", style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
                 Spacer(Modifier.height(12.dp))
@@ -448,9 +463,11 @@ fun AnalyticsScreen(
                 }
             }
         }
+        }
 
         // Daily Comparison Bar Chart
-        StaggeredEntrance(4) {
+        item(key = "analytics_daily_bars") {
+            StaggeredEntrance(4) {
             OneUiCard {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -464,9 +481,11 @@ fun AnalyticsScreen(
                 DailyComparisonBarChart(days = stats.dailySeries)
             }
         }
+        }
 
         // 12-Month 3-Series Yearly Trend Line Chart
-        StaggeredEntrance(5) {
+        item(key = "analytics_yearly_trend") {
+            StaggeredEntrance(5) {
             OneUiCard {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -480,42 +499,56 @@ fun AnalyticsScreen(
                 YearlyTrendLineChart(points = state.trend12Months)
             }
         }
+        }
 
-        // App-Wise Breakdown (Tappable)
-        StaggeredEntrance(6) {
-            OneUiCard {
-                Text("App-Wise Breakdown", style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
-                Spacer(Modifier.height(8.dp))
-                val entries = stats.appEntries.filter { it.minutes > 0 }
-                if (entries.isEmpty()) {
+        // App-Wise Breakdown (Virtualized Header + Lazy Rows)
+        item(key = "analytics_breakdown_header") {
+            Text(
+                text = "App-Wise Breakdown",
+                style = MaterialTheme.typography.titleMedium,
+                color = c.textPrimary,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+            )
+        }
+        if (breakdownEntries.isEmpty()) {
+            item(key = "analytics_breakdown_empty") {
+                OneUiCard {
                     Text("No app usage found in this date range.", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
-                } else {
-                    entries.forEachIndexed { idx, entry ->
-                        val bmp = remember(entry.app.packageName) {
-                            loadIcon(entry.app.packageName)
-                        }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .clickable { onOpenAppDetail(entry.app.packageName) }
-                                .padding(vertical = 9.dp, horizontal = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            AppBadgeIcon(app = entry.app, iconBitmap = bmp, size = 38.dp)
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(entry.app.appName, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = c.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text("${entry.app.category.label} · ${entry.opens} opens", style = MaterialTheme.typography.labelSmall, color = c.textSecondary)
-                            }
-                            Text(
-                                text = DurationFormatter.formatMinutes(entry.minutes),
-                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"),
-                                color = if (entry.app.category == AppCategory.WASTED) c.wasted else c.textPrimary
-                            )
-                        }
-                        if (idx < entries.lastIndex) HorizontalDivider(color = c.border)
+                }
+            }
+        } else {
+            itemsIndexed(
+                items = breakdownEntries,
+                key = { _, entry -> entry.app.packageName }
+            ) { idx, entry ->
+                val bmp = rememberAppIcon(entry.app.packageName, loadIcon, getCachedIcon)
+                val rowShape = when {
+                    breakdownEntries.size == 1 -> RoundedCornerShape(24.dp)
+                    idx == 0 -> RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomStart = 12.dp, bottomEnd = 12.dp)
+                    idx == breakdownEntries.lastIndex -> RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp, bottomStart = 24.dp, bottomEnd = 24.dp)
+                    else -> RoundedCornerShape(14.dp)
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(rowShape)
+                        .background(c.surfaceGlass)
+                        .border(1.dp, c.border, rowShape)
+                        .clickable { onOpenAppDetail(entry.app.packageName) }
+                        .padding(vertical = 11.dp, horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    AppBadgeIcon(app = entry.app, iconBitmap = bmp, size = 38.dp)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(entry.app.appName, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = c.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("${entry.app.category.label} · ${entry.opens} opens", style = MaterialTheme.typography.labelSmall, color = c.textSecondary)
                     }
+                    Text(
+                        text = DurationFormatter.formatMinutes(entry.minutes),
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"),
+                        color = if (entry.app.category == AppCategory.WASTED) c.wasted else c.textPrimary
+                    )
                 }
             }
         }

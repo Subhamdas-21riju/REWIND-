@@ -110,17 +110,22 @@ object UsageAggregator {
         summaries: List<DailySummary>,
         dateKeys: List<String>
     ): UsageAggregate {
-        val keySet = dateKeys.toHashSet()
         val appMap = apps.associateBy { it.packageName }
         val unlocksMap = summaries.associate { it.dateKey to it.unlocks }
+        val keySet = dateKeys.toHashSet()
         val usageByDate = usageRows.filter { it.dateKey in keySet }.groupBy { it.dateKey }
+        return aggregatePreGrouped(apps, appMap, unlocksMap, usageByDate, dateKeys)
+    }
 
-        val appMinutes = mutableMapOf<String, Int>()
-        val appOpens = mutableMapOf<String, Int>()
-        apps.forEach {
-            appMinutes[it.packageName] = 0
-            appOpens[it.packageName] = 0
-        }
+    fun aggregatePreGrouped(
+        apps: List<AppMeta>,
+        appMap: Map<String, AppMeta>,
+        unlocksMap: Map<String, Int>,
+        usageByDate: Map<String, List<DailyAppUsage>>,
+        dateKeys: List<String>
+    ): UsageAggregate {
+        val appMinutes = HashMap<String, Int>(apps.size * 2)
+        val appOpens = HashMap<String, Int>(apps.size * 2)
 
         var totalMin = 0
         var prodMin = 0
@@ -129,7 +134,7 @@ object UsageAggregator {
         var totalUnlocks = 0
         var worstDayKey = dateKeys.lastOrNull() ?: DateUtil.todayKey()
         var worstDayWasted = 0
-        val dailyList = mutableListOf<DayAggregate>()
+        val dailyList = ArrayList<DayAggregate>(dateKeys.size)
 
         dateKeys.forEach { dk ->
             val rows = usageByDate[dk].orEmpty()
@@ -219,6 +224,30 @@ object UsageAggregator {
         }
     }
 
+    fun buildRegretSummaryFromAggregates(
+        today: UsageAggregate,
+        week: UsageAggregate,
+        month: UsageAggregate,
+        year: UsageAggregate,
+        all: UsageAggregate,
+        totalDaysTracked: Int
+    ): RegretSummary {
+        return RegretSummary(
+            todayWasted = today.wastedMinutes,
+            weekWasted = week.wastedMinutes,
+            monthWasted = month.wastedMinutes,
+            yearWasted = year.wastedMinutes,
+            lifetimeWasted = all.wastedMinutes,
+            lifetimeDaysTracked = totalDaysTracked.coerceAtLeast(1),
+            avgDailyWasted = year.avgDailyWasted,
+            avgWeeklyWasted = year.avgDailyWasted * 7f,
+            mostWastefulAppName = year.topWastedApp?.app?.appName ?: "None",
+            mostWastefulDayKey = year.worstDayKey,
+            mostWastefulDayMinutes = year.worstDayWastedMinutes,
+            wastedSharePercent = year.wastedPercent
+        )
+    }
+
     fun buildRegretSummary(
         apps: List<AppMeta>,
         usageRows: List<DailyAppUsage>,
@@ -230,20 +259,7 @@ object UsageAggregator {
         val month = aggregate(apps, usageRows, summaries, filterKeys(sortedKeys, DateRangePreset.MONTH))
         val year = aggregate(apps, usageRows, summaries, filterKeys(sortedKeys, DateRangePreset.YEAR))
         val all = aggregate(apps, usageRows, summaries, filterKeys(sortedKeys, DateRangePreset.ALL))
-        return RegretSummary(
-            todayWasted = today.wastedMinutes,
-            weekWasted = week.wastedMinutes,
-            monthWasted = month.wastedMinutes,
-            yearWasted = year.wastedMinutes,
-            lifetimeWasted = all.wastedMinutes,
-            lifetimeDaysTracked = sortedKeys.size.coerceAtLeast(1),
-            avgDailyWasted = year.avgDailyWasted,
-            avgWeeklyWasted = year.avgDailyWasted * 7f,
-            mostWastefulAppName = year.topWastedApp?.app?.appName ?: "None",
-            mostWastefulDayKey = year.worstDayKey,
-            mostWastefulDayMinutes = year.worstDayWastedMinutes,
-            wastedSharePercent = year.wastedPercent
-        )
+        return buildRegretSummaryFromAggregates(today, week, month, year, all, sortedKeys.size)
     }
 
     fun capsuleHealth(usedMinutes: Float, limitMinutes: Int): Pair<CapsuleHealth, String> {

@@ -20,22 +20,27 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -74,6 +79,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.BuildConfig
 import com.example.data.model.CapsuleCorner
 import com.example.data.model.PillTimerMode
 import com.example.data.model.RoastTone
@@ -113,6 +119,7 @@ fun SettingsScreen(
     onImportBackup: (String, Boolean) -> Unit,
     onRefreshPermissions: () -> Unit,
     onResetDemoData: () -> Unit,
+    onClearAllDemoData: () -> Unit = {},
     onToast: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -176,35 +183,39 @@ fun SettingsScreen(
         }
     }
 
-    Column(
-        modifier = modifier.fillMaxWidth(),
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = 106.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // Daily Accountability Limit
-        StaggeredEntrance(0) {
-            OneUiCard {
-                Text("Accountability Limits", style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
-                Spacer(Modifier.height(10.dp))
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Daily wasted-time limit", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
-                    Text(
-                        text = DurationFormatter.formatMinutes(limitSlider.roundToInt()),
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold, fontFeatureSettings = "tnum"),
-                        color = c.textPrimary
+        item(key = "settings_limits") {
+            StaggeredEntrance(0) {
+                OneUiCard {
+                    Text("Accountability Limits", style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
+                    Spacer(Modifier.height(10.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Daily wasted-time limit", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+                        Text(
+                            text = DurationFormatter.formatMinutes(limitSlider.roundToInt()),
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold, fontFeatureSettings = "tnum"),
+                            color = c.textPrimary
+                        )
+                    }
+                    Slider(
+                        value = limitSlider,
+                        onValueChange = { limitSlider = ((it / 15f).roundToInt() * 15).toFloat() },
+                        onValueChangeFinished = { onDailyLimitChange(limitSlider.roundToInt()) },
+                        valueRange = 30f..360f,
+                        colors = SliderDefaults.colors(thumbColor = c.accentTeal, activeTrackColor = c.accentTeal)
                     )
                 }
-                Slider(
-                    value = limitSlider,
-                    onValueChange = { limitSlider = ((it / 15f).roundToInt() * 15).toFloat() },
-                    onValueChangeFinished = { onDailyLimitChange(limitSlider.roundToInt()) },
-                    valueRange = 30f..360f,
-                    colors = SliderDefaults.colors(thumbColor = c.accentTeal, activeTrackColor = c.accentTeal)
-                )
             }
         }
 
         // Pop Timer Pill Section
-        StaggeredEntrance(1) {
+        item(key = "settings_pop_pill") {
+            StaggeredEntrance(1) {
             val pinnedApps = remember(state.apps) { state.apps.filter { it.isPinnedToCapsule } }
             val previewApp = pinnedApps.firstOrNull() ?: state.apps.firstOrNull()
             val previewTodayMinutes = remember(state.todayAggregate, previewApp) {
@@ -320,7 +331,7 @@ fun SettingsScreen(
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "Hides automatically when you leave an enabled app, return Home, open REWIND, or lock your screen. Tap the pill for quick controls or drag to snap to either edge.",
+                    text = "Hides automatically when you leave an enabled app, return Home, open REWIND, or lock your screen. Drag the pill to snap to either edge.",
                     style = MaterialTheme.typography.labelSmall.copy(lineHeight = 17.sp),
                     color = c.textSecondary
                 )
@@ -418,10 +429,12 @@ fun SettingsScreen(
                     }
                 }
             }
+            }
         }
 
         // Roast Engine & Theme
-        StaggeredEntrance(2) {
+        item(key = "settings_roast_theme") {
+            StaggeredEntrance(2) {
             OneUiCard {
                 Text("Roast Engine & Theme", style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
                 Spacer(Modifier.height(10.dp))
@@ -454,11 +467,13 @@ fun SettingsScreen(
                         onTheme(ThemePreference.entries[it])
                     }
                 )
+                }
             }
         }
 
         // Data Import & Export (SAF)
-        StaggeredEntrance(3) {
+        item(key = "settings_import_export") {
+            StaggeredEntrance(3) {
             OneUiCard {
                 Text("Data Import & Export", style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
                 Spacer(Modifier.height(8.dp))
@@ -485,11 +500,13 @@ fun SettingsScreen(
                     Spacer(Modifier.height(6.dp))
                     Text(it, style = MaterialTheme.typography.labelSmall, color = c.textSecondary)
                 }
+                }
             }
         }
 
         // Offline Backup & Sync Hub
-        StaggeredEntrance(4) {
+        item(key = "settings_sync_hub") {
+            StaggeredEntrance(4) {
             OneUiCard {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -516,11 +533,13 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.bodySmall.copy(lineHeight = 20.sp),
                     color = c.textSecondary
                 )
+                }
             }
         }
 
         // Permissions Hub
-        StaggeredEntrance(5) {
+        item(key = "settings_permissions_hub") {
+            StaggeredEntrance(5) {
             OneUiCard {
                 Text("Permissions Hub", style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
                 Spacer(Modifier.height(10.dp))
@@ -541,11 +560,13 @@ fun SettingsScreen(
                 PermissionBadgeRow("Battery Unrestricted", state.permissions.batteryUnrestricted) {
                     PermissionHelper.launchSafely(context, PermissionHelper.batteryOptimizationIntent(context))
                 }
+                }
             }
         }
 
         // Demo Mode Toggle & About REWIND
-        StaggeredEntrance(6) {
+        item(key = "settings_demo_about") {
+            StaggeredEntrance(6) {
             OneUiCard {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -563,19 +584,36 @@ fun SettingsScreen(
                         modifier = Modifier.testTag("settings_demo_mode_switch")
                     )
                 }
-                Spacer(Modifier.height(14.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                Spacer(Modifier.height(12.dp))
+                OutlinedButton(
+                    onClick = { showResetConfirm = true },
+                    shape = CircleShape,
+                    border = BorderStroke(1.dp, c.wasted.copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("settings_reset_demo_data_button")
                 ) {
-                    Column {
-                        Text("About REWIND", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = c.textPrimary)
-                        Text("v1.0 · 100% on-device privacy commitment", style = MaterialTheme.typography.labelSmall, color = c.textSecondary)
-                    }
-                    TextButton(onClick = { showResetConfirm = true }) {
-                        Text("Reset Demo", color = c.wasted, fontWeight = FontWeight.Bold)
-                    }
+                    Icon(
+                        imageVector = Icons.Rounded.DeleteOutline,
+                        contentDescription = null,
+                        tint = c.wasted,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "Reset Demo Data",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = c.wasted
+                    )
+                }
+                Spacer(Modifier.height(14.dp))
+                HorizontalDivider(color = c.border)
+                Spacer(Modifier.height(14.dp))
+                Column {
+                    Text("About REWIND", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = c.textPrimary)
+                    Text("v${BuildConfig.VERSION_NAME} · 100% on-device privacy commitment", style = MaterialTheme.typography.labelSmall, color = c.textSecondary)
+                }
                 }
             }
         }
@@ -608,13 +646,27 @@ fun SettingsScreen(
     if (showResetConfirm) {
         AlertDialog(
             onDismissRequest = { showResetConfirm = false },
-            title = { Text("Reset Demo Data?") },
-            text = { Text("This restores the default 380-day simulated dataset, classifications, and app limits.") },
+            title = { Text("Reset Demo Data") },
+            text = {
+                Text("Clear all simulated demo history, summaries, and demo apps completely, or restore a fresh 380-day sample dataset.")
+            },
             confirmButton = {
-                TextButton(onClick = {
-                    showResetConfirm = false
-                    onResetDemoData()
-                }) { Text("Reset", color = c.wasted, fontWeight = FontWeight.Bold) }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TextButton(
+                        onClick = {
+                            showResetConfirm = false
+                            onResetDemoData()
+                        },
+                        modifier = Modifier.testTag("confirm_restore_demo_data")
+                    ) { Text("Restore 380d", color = c.accentTeal, fontWeight = FontWeight.Bold) }
+                    TextButton(
+                        onClick = {
+                            showResetConfirm = false
+                            onClearAllDemoData()
+                        },
+                        modifier = Modifier.testTag("confirm_clear_demo_data")
+                    ) { Text("Clear All", color = c.wasted, fontWeight = FontWeight.Bold) }
+                }
             },
             dismissButton = {
                 TextButton(onClick = { showResetConfirm = false }) { Text("Cancel") }

@@ -64,17 +64,11 @@ class FloatingCapsuleService : Service() {
 
     private var dotView: View? = null
     private var timerView: TextView? = null
-    private var appLabelView: TextView? = null
-    private var expandedPanel: LinearLayout? = null
-    private var statusBadgeView: TextView? = null
-    private var openBtnView: TextView? = null
-    private var hideBtnView: TextView? = null
 
     private var pinnedApps: List<AppMeta> = emptyList()
     private var usageByPackage: Map<String, Int> = emptyMap()
     private var currentPrefs: UserPreferences = UserPreferences()
     private var activeApp: AppMeta? = null
-    private var isExpanded = false
     private var isPillVisible = false
     private var isScreenInteractive = true
     private var lastAppliedCorner: CapsuleCorner? = null
@@ -178,10 +172,14 @@ class FloatingCapsuleService : Service() {
             .addAction(0, "Hide", stopIntent)
             .build()
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            startForeground(NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-        } else {
-            startForeground(NOTIF_ID, notification)
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                startForeground(NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            } else {
+                startForeground(NOTIF_ID, notification)
+            }
+        }.onFailure {
+            stopSelf()
         }
     }
 
@@ -239,17 +237,13 @@ class FloatingCapsuleService : Service() {
         layoutParams = lp
 
         val container = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            // Hidden by default so the pill never flashes until an enabled app is open
-            visibility = View.GONE
-            background = createPillBackground(dark = isDarkTheme(), alpha = 224, expanded = false)
-            setPadding(dp(12), dp(6), dp(12), dp(6))
-            elevation = dp(6).toFloat()
-        }
-
-        val headerRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            // Hidden by default until an enabled app opens; stays compact with zero tap expansion
+            visibility = View.GONE
+            background = createPillBackground(dark = isDarkTheme(), alpha = 224)
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            elevation = dp(6).toFloat()
         }
 
         val dot = View(this).apply {
@@ -273,62 +267,8 @@ class FloatingCapsuleService : Service() {
         }
         timerView = timer
 
-        val appLbl = TextView(this).apply {
-            text = ""
-            setTextColor(Color.parseColor("#9BA4B2"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            visibility = View.GONE
-            setPadding(dp(8), 0, 0, 0)
-            includeFontPadding = false
-        }
-        appLabelView = appLbl
-
-        headerRow.addView(dot)
-        headerRow.addView(timer)
-        headerRow.addView(appLbl)
-        container.addView(headerRow)
-
-        val panel = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            visibility = View.GONE
-            setPadding(0, dp(8), 0, dp(2))
-        }
-
-        val badge = TextView(this).apply {
-            text = "Session"
-            setTextColor(Color.parseColor("#9BA4B2"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            setPadding(0, 0, 0, dp(8))
-            includeFontPadding = false
-        }
-        statusBadgeView = badge
-        panel.addView(badge)
-
-        val actionsRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-
-        val openBtn = createPillButton("Open") {
-            val openIntent = Intent(this, MainActivity::class.java).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            }
-            runCatching { startActivity(openIntent) }
-            collapseExpanded()
-        }
-        val hideBtn = createPillButton("Hide") {
-            val app = application as? RewindApplication
-            serviceScope.launch { app?.container?.repository?.setCapsuleEnabled(false) }
-            stopSelf()
-        }
-        openBtnView = openBtn
-        hideBtnView = hideBtn
-        actionsRow.addView(openBtn)
-        actionsRow.addView(hideBtn)
-        panel.addView(actionsRow)
-
-        expandedPanel = panel
-        container.addView(panel)
+        container.addView(dot)
+        container.addView(timer)
 
         var downX = 0f
         var downY = 0f
@@ -351,21 +291,22 @@ class FloatingCapsuleService : Service() {
                     val dx = (ev.rawX - downX).toInt()
                     val dy = (ev.rawY - downY).toInt()
                     if (abs(dx) > dp(4) || abs(dy) > dp(4)) moved = true
-                    currentLp.x = (origX + dx).coerceIn(
-                        dp(6),
-                        dm.widthPixels - container.width.coerceAtLeast(dp(72)) - dp(6)
-                    )
-                    currentLp.y = (origY + dy).coerceIn(
-                        dp(24),
-                        dm.heightPixels - container.height.coerceAtLeast(dp(36)) - dp(40)
-                    )
-                    runCatching { windowManager?.updateViewLayout(container, currentLp) }
+                    if (moved) {
+                        currentLp.x = (origX + dx).coerceIn(
+                            dp(6),
+                            dm.widthPixels - container.width.coerceAtLeast(dp(72)) - dp(6)
+                        )
+                        currentLp.y = (origY + dy).coerceIn(
+                            dp(24),
+                            dm.heightPixels - container.height.coerceAtLeast(dp(36)) - dp(40)
+                        )
+                        runCatching { windowManager?.updateViewLayout(container, currentLp) }
+                    }
                     true
                 }
                 MotionEvent.ACTION_UP -> {
-                    if (!moved) {
-                        toggleExpanded()
-                    } else {
+                    // Tapping does nothing (stays compact with no expansion or reaction); dragging snaps to nearest edge
+                    if (moved) {
                         snapToNearestEdge(container, currentLp)
                     }
                     true
@@ -376,45 +317,6 @@ class FloatingCapsuleService : Service() {
 
         rootView = container
         runCatching { windowManager?.addView(container, lp) }
-    }
-
-    private fun createPillButton(label: String, onClick: () -> Unit): TextView {
-        return TextView(this).apply {
-            text = label
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setPadding(dp(11), dp(5), dp(11), dp(5))
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { marginEnd = dp(6) }
-            setOnClickListener { onClick() }
-        }
-    }
-
-    private fun toggleExpanded() {
-        isExpanded = !isExpanded
-        expandedPanel?.visibility = if (isExpanded) View.VISIBLE else View.GONE
-        appLabelView?.visibility = if (isExpanded) View.VISIBLE else View.GONE
-        applyVisualPreferences(forceCorner = false)
-        val targetScale = currentPrefs.capsuleScale.coerceIn(0.85f, 1.2f)
-        rootView?.let { v ->
-            v.animate()
-                .scaleX(targetScale * 1.04f).scaleY(targetScale * 1.04f)
-                .setDuration(85L)
-                .withEndAction {
-                    v.animate().scaleX(targetScale).scaleY(targetScale).setDuration(140L).start()
-                }.start()
-        }
-        refreshDisplay()
-    }
-
-    private fun collapseExpanded() {
-        if (!isExpanded) return
-        isExpanded = false
-        expandedPanel?.visibility = View.GONE
-        appLabelView?.visibility = View.GONE
-        applyVisualPreferences(forceCorner = false)
     }
 
     private fun snapToNearestEdge(view: View, lp: WindowManager.LayoutParams) {
@@ -446,7 +348,6 @@ class FloatingCapsuleService : Service() {
                 repo.preferencesFlow
             ) { apps, usage, prefs ->
                 val today = DateUtil.todayKey()
-                // Strict allowlist: ONLY apps explicitly pinned/enabled for Pop Timer Pill
                 val pinned = apps.filter { it.isPinnedToCapsule }
                 val todayMap = usage.filter { it.dateKey == today }.associate { it.packageName to it.minutes }
                 Triple(pinned, todayMap, prefs)
@@ -471,7 +372,6 @@ class FloatingCapsuleService : Service() {
                     sessionStartElapsedMs = SystemClock.elapsedRealtime()
                 }
 
-                // If the currently active app was unpinned, hide immediately
                 val stillEnabled = activeTrackedPackage?.let { pkg -> pinnedApps.firstOrNull { it.packageName == pkg } }
                 if (activeTrackedPackage != null && stillEnabled == null) {
                     clearActiveSession(hideImmediately = true)
@@ -489,28 +389,11 @@ class FloatingCapsuleService : Service() {
         val container = rootView ?: return
         val dark = isDarkTheme()
         val alphaInt = (currentPrefs.capsuleOpacity.coerceIn(0.5f, 1f) * 255).toInt()
-        container.background = createPillBackground(dark = dark, alpha = alphaInt, expanded = isExpanded)
-        if (isExpanded) {
-            container.setPadding(dp(12), dp(10), dp(12), dp(10))
-        } else {
-            container.setPadding(dp(12), dp(6), dp(12), dp(6))
-        }
+        container.background = createPillBackground(dark = dark, alpha = alphaInt)
+        container.setPadding(dp(12), dp(6), dp(12), dp(6))
 
         val primaryTextColor = if (dark) Color.parseColor("#F3F5F8") else Color.parseColor("#14171C")
-        val secondaryTextColor = if (dark) Color.parseColor("#9BA4B2") else Color.parseColor("#5D6673")
-        val buttonBgColor = if (dark) Color.parseColor("#2A2E38") else Color.parseColor("#EBEFF4")
-
         timerView?.setTextColor(primaryTextColor)
-        appLabelView?.setTextColor(secondaryTextColor)
-        statusBadgeView?.setTextColor(secondaryTextColor)
-
-        listOfNotNull(openBtnView, hideBtnView).forEach { btn ->
-            btn.setTextColor(primaryTextColor)
-            btn.background = GradientDrawable().apply {
-                cornerRadius = dp(16).toFloat()
-                setColor(buttonBgColor)
-            }
-        }
 
         val targetScale = currentPrefs.capsuleScale.coerceIn(0.85f, 1.2f)
         if (isPillVisible) {
@@ -519,7 +402,6 @@ class FloatingCapsuleService : Service() {
         }
 
         val lp = layoutParams ?: return
-        // Only snap to default corner on initial placement or when the user changes the corner setting
         if (forceCorner || lastAppliedCorner != currentPrefs.capsuleCorner) {
             lastAppliedCorner = currentPrefs.capsuleCorner
             val dm = resources.displayMetrics
@@ -556,7 +438,6 @@ class FloatingCapsuleService : Service() {
         }
 
         val fg = repo.getForegroundPackage(currentPrefs.demoModeEnabled)
-        // Never show the floating pill over REWIND itself
         val matchedApp = if (fg != null && fg != packageName) {
             pinnedApps.firstOrNull { it.packageName == fg }
         } else {
@@ -564,19 +445,16 @@ class FloatingCapsuleService : Service() {
         }
 
         if (matchedApp == null) {
-            // Leaving enabled app -> immediately hide & reset session counter for next reopen
             clearActiveSession(hideImmediately = true)
             return
         }
 
         val nowElapsed = SystemClock.elapsedRealtime()
         if (activeTrackedPackage != matchedApp.packageName) {
-            // Fresh open of an enabled app -> reset session timer immediately to 00:00
             activeTrackedPackage = matchedApp.packageName
             activeApp = matchedApp
             sessionStartElapsedMs = nowElapsed
             lastTickElapsedMs = nowElapsed
-            collapseExpanded()
             refreshDisplay()
             showPillAnimated()
         } else {
@@ -628,7 +506,6 @@ class FloatingCapsuleService : Service() {
 
     private fun hidePillImmediately() {
         val container = rootView ?: return
-        collapseExpanded()
         isPillVisible = false
         container.animate().cancel()
         if (container.visibility != View.GONE) {
@@ -653,9 +530,8 @@ class FloatingCapsuleService : Service() {
             PillTimerMode.CURRENT_SESSION -> DurationFormatter.formatSessionSeconds(sessionSeconds)
             PillTimerMode.TODAYS_TOTAL -> DurationFormatter.formatTimerSeconds(totalSeconds)
         }
-        appLabelView?.text = active.appName
 
-        val (health, label) = UsageAggregator.capsuleHealth(totalMin, active.dailyLimitMinutes)
+        val (health, _) = UsageAggregator.capsuleHealth(totalMin, active.dailyLimitMinutes)
         val dotColor = when (health) {
             CapsuleHealth.TRACKING -> Color.parseColor("#2563EB")
             CapsuleHealth.SAFE -> Color.parseColor("#16A34A")
@@ -664,34 +540,22 @@ class FloatingCapsuleService : Service() {
             CapsuleHealth.EXCEEDED -> Color.parseColor("#DC2626")
         }
         (dotView?.background as? GradientDrawable)?.setColor(dotColor)
-
-        val modeTag = when (currentPrefs.capsuleTimerMode) {
-            PillTimerMode.CURRENT_SESSION -> "Session"
-            PillTimerMode.TODAYS_TOTAL -> "Today"
-        }
-        val capText = if (active.dailyLimitMinutes > 0) {
-            "Cap ${DurationFormatter.formatMinutes(active.dailyLimitMinutes)}"
-        } else {
-            "No limit"
-        }
-        statusBadgeView?.text = "$modeTag · $label · $capText"
     }
 
-    private fun createPillBackground(dark: Boolean, alpha: Int, expanded: Boolean): GradientDrawable {
+    private fun createPillBackground(dark: Boolean, alpha: Int): GradientDrawable {
         val bgColor = if (dark) {
-            Color.argb(alpha, 23, 25, 30) // OLED charcoal smoked glass matching screenshot
+            Color.argb(alpha, 23, 25, 30)
         } else {
-            Color.argb(alpha, 255, 255, 255) // Frosted One UI white glass
+            Color.argb(alpha, 255, 255, 255)
         }
         val borderColor = if (dark) {
             Color.argb(38, 255, 255, 255)
         } else {
             Color.argb(32, 20, 23, 28)
         }
-        val cornerPx = if (expanded) dp(18).toFloat() else dp(999).toFloat()
         return GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = cornerPx
+            cornerRadius = dp(999).toFloat()
             setColor(bgColor)
             setStroke(dp(1), borderColor)
         }
@@ -721,10 +585,12 @@ class FloatingCapsuleService : Service() {
         fun start(context: Context) {
             if (!Settings.canDrawOverlays(context)) return
             val intent = Intent(context, FloatingCapsuleService::class.java)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(intent)
-            } else {
-                context.startService(intent)
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(intent)
+                } else {
+                    context.startService(intent)
+                }
             }
         }
 

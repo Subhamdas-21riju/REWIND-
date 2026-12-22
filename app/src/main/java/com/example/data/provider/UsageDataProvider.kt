@@ -15,6 +15,6 @@ data class UsageSnapshotPayload(
 
 interface UsageDataProvider {
     val sourceId: String
-    suspend fun fetchHistory(daysBack: Int): UsageSnapshotPayload
+    suspend fun fetchHistory(daysBack: Int, knownApps: Map<String, String> = emptyMap()): UsageSnapshotPayload
     fun getForegroundPackage(): String?
 }

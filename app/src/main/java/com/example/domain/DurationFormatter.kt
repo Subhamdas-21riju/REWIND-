@@ -35,26 +35,14 @@ object DurationFormatter {
         val h = rem / 3_600L
         val m = (rem % 3_600L) / 60L
         val s = rem % 60L
-        return if (d > 0L) {
-            "${d}d $h:${pad2(m.toInt())}:${pad2(s.toInt())}"
-        } else {
-            "$h:${pad2(m.toInt())}:${pad2(s.toInt())}"
-        }
-    }
-
-    fun formatSessionSeconds(rawSeconds: Long): String {
-        val total = max(0L, rawSeconds)
-        val d = total / 86_400L
-        val rem = total % 86_400L
-        val h = rem / 3_600L
-        val m = (rem % 3_600L) / 60L
-        val s = rem % 60L
         return when {
-            d > 0L -> "${d}d $h:${pad2(m.toInt())}:${pad2(s.toInt())}"
-            h > 0L -> "$h:${pad2(m.toInt())}:${pad2(s.toInt())}"
+            d > 0L -> "${d}d ${pad2(h.toInt())}:${pad2(m.toInt())}:${pad2(s.toInt())}"
+            h > 0L -> "${pad2(h.toInt())}:${pad2(m.toInt())}:${pad2(s.toInt())}"
             else -> "${pad2(m.toInt())}:${pad2(s.toInt())}"
         }
     }
+
+    fun formatSessionSeconds(rawSeconds: Long): String = formatTimerSeconds(rawSeconds)
 
     fun formatDaysHoursMinutes(rawMinutes: Number): String {
         val total = max(0, rawMinutes.toDouble().roundToInt())

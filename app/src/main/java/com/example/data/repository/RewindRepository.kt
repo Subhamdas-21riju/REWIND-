@@ -84,6 +84,8 @@ class RewindRepository(
         )
     }
 
+    fun getCachedAppIcon(packageName: String): Bitmap? = androidProvider.getCachedIcon(packageName)
+
     fun loadAppIcon(packageName: String): Bitmap? = androidProvider.loadAppIcon(packageName)
 
     fun getForegroundPackage(demoMode: Boolean): String? {
@@ -104,11 +106,6 @@ class RewindRepository(
     suspend fun seedDemoData(forceReset: Boolean = true) = withContext(Dispatchers.IO) {
         val payload = demoProvider.fetchHistory(380)
         val now = System.currentTimeMillis()
-        if (forceReset) {
-            usageDao.clearDailyUsage("DEMO")
-            usageDao.clearDailySummaries("DEMO")
-            usageDao.clearHourlyUsage("DEMO")
-        }
         val existingMeta = appMetaDao.getAll().associateBy { it.packageName }
         val mergedApps = payload.apps.map { app ->
             val current = existingMeta[app.packageName]
@@ -116,49 +113,113 @@ class RewindRepository(
             else app.toEntity(now)
         }
         appMetaDao.upsertAll(mergedApps)
-        usageDao.upsertDailyUsage(
-            payload.dailyUsage.map {
+        usageDao.replaceSourceSnapshot(
+            source = "DEMO",
+            forceClear = forceReset,
+            dailyUsage = payload.dailyUsage.map {
                 DailyUsageEntity(it.dateKey, it.packageName, "DEMO", it.minutes, it.openCount, now)
-            }
-        )
-        usageDao.upsertDailySummaries(
-            payload.dailySummaries.map {
+            },
+            dailySummaries = payload.dailySummaries.map {
                 DailySummaryEntity(it.dateKey, "DEMO", it.unlocks, now)
-            }
-        )
-        usageDao.upsertHourlyUsage(
-            payload.hourlyBuckets.map {
+            },
+            hourlyUsage = payload.hourlyBuckets.map {
                 HourlyUsageEntity(it.dateKey, it.hour, "DEMO", it.activeMinutes, it.dominantPackage, now)
             }
         )
         preferencesManager.setLastSyncedAt(now)
     }
 
+    suspend fun clearAllDemoData() = withContext(Dispatchers.IO) {
+        usageDao.clearDailyUsage("DEMO")
+        usageDao.clearDailySummaries("DEMO")
+        usageDao.clearHourlyUsage("DEMO")
+        appMetaDao.clearNonLiveApps()
+        preferencesManager.setDemoMode(false)
+        syncLiveUsage(daysBack = 10)
+    }
+
     suspend fun syncLiveUsage(daysBack: Int = 10) = withContext(Dispatchers.IO) {
-        val payload = androidProvider.fetchHistory(daysBack)
-        if (payload.apps.isEmpty() && payload.dailyUsage.isEmpty()) return@withContext
-        val now = System.currentTimeMillis()
         val existingMeta = appMetaDao.getAll().associateBy { it.packageName }
-        val mergedApps = payload.apps.map { app ->
-            // Preserve user's classification, limits, and capsule pins on sync
-            existingMeta[app.packageName]?.copy(appName = app.appName) ?: app.toEntity(now)
+        val knownAppNames = existingMeta.mapValues { it.value.appName }
+        val payload = androidProvider.fetchHistory(daysBack, knownAppNames)
+        if (payload.apps.isEmpty() && payload.dailyUsage.isEmpty()) return@withContext
+
+        val now = System.currentTimeMillis()
+        val changedApps = mutableListOf<AppMetaEntity>()
+        payload.apps.forEach { app ->
+            val prev = existingMeta[app.packageName]
+            if (prev == null) {
+                changedApps.add(app.toEntity(now))
+            } else if (prev.appName != app.appName) {
+                changedApps.add(prev.copy(appName = app.appName))
+            }
         }
-        appMetaDao.upsertAll(mergedApps)
-        usageDao.upsertDailyUsage(
-            payload.dailyUsage.map {
-                DailyUsageEntity(it.dateKey, it.packageName, "LIVE", it.minutes, it.openCount, now)
+        if (changedApps.isNotEmpty()) {
+            appMetaDao.upsertAll(changedApps)
+        }
+
+        val existingUsageMap = usageDao.getDailyUsage("LIVE")
+            .associateBy { it.dateKey to it.packageName }
+
+        val reconciledUsage = payload.dailyUsage.map { u ->
+            val prev = existingUsageMap[u.dateKey to u.packageName]
+            if (prev == null) {
+                DailyUsageEntity(
+                    dateKey = u.dateKey,
+                    packageName = u.packageName,
+                    source = "LIVE",
+                    minutes = u.minutes,
+                    openCount = u.openCount,
+                    updatedAt = now,
+                    archivedMinutes = 0,
+                    archivedOpens = 0,
+                    lastProviderMinutes = u.minutes,
+                    lastProviderOpens = u.openCount
+                )
+            } else {
+                val (archivedMin, totalMin, lastProvMin) = if (u.minutes >= prev.lastProviderMinutes) {
+                    Triple(prev.archivedMinutes, prev.archivedMinutes + u.minutes, u.minutes)
+                } else {
+                    val newArchived = prev.archivedMinutes + prev.lastProviderMinutes
+                    Triple(newArchived, newArchived + u.minutes, u.minutes)
+                }
+                val (archivedOp, totalOp, lastProvOp) = if (u.openCount >= prev.lastProviderOpens) {
+                    Triple(prev.archivedOpens, prev.archivedOpens + u.openCount, u.openCount)
+                } else {
+                    val newArchivedOp = prev.archivedOpens + prev.lastProviderOpens
+                    Triple(newArchivedOp, newArchivedOp + u.openCount, u.openCount)
+                }
+                DailyUsageEntity(
+                    dateKey = u.dateKey,
+                    packageName = u.packageName,
+                    source = "LIVE",
+                    minutes = totalMin,
+                    openCount = totalOp,
+                    updatedAt = now,
+                    archivedMinutes = archivedMin,
+                    archivedOpens = archivedOp,
+                    lastProviderMinutes = lastProvMin,
+                    lastProviderOpens = lastProvOp
+                )
             }
-        )
-        usageDao.upsertDailySummaries(
-            payload.dailySummaries.map {
+        }
+        usageDao.upsertSnapshot(
+            dailyUsage = reconciledUsage,
+            dailySummaries = payload.dailySummaries.map {
                 DailySummaryEntity(it.dateKey, "LIVE", it.unlocks, now)
-            }
-        )
-        usageDao.upsertHourlyUsage(
-            payload.hourlyBuckets.map {
+            },
+            hourlyUsage = payload.hourlyBuckets.map {
                 HourlyUsageEntity(it.dateKey, it.hour, "LIVE", it.activeMinutes, it.dominantPackage, now)
             }
         )
+        // Pre-warm icons for top active apps off the main thread so Home/Apps render instantly
+        payload.dailyUsage
+            .asSequence()
+            .sortedByDescending { it.minutes }
+            .map { it.packageName }
+            .distinct()
+            .take(15)
+            .forEach { androidProvider.loadAppIcon(it) }
     }
 
     suspend fun reconcileAndFlushSync(): SyncStatus = withContext(Dispatchers.IO) {
@@ -218,7 +279,11 @@ class RewindRepository(
                     source = source,
                     minutes = nextMin,
                     openCount = (existing?.openCount ?: 0) + 1,
-                    updatedAt = now
+                    updatedAt = now,
+                    archivedMinutes = (existing?.archivedMinutes ?: 0) + extraMinutes,
+                    archivedOpens = (existing?.archivedOpens ?: 0) + 1,
+                    lastProviderMinutes = existing?.lastProviderMinutes ?: 0,
+                    lastProviderOpens = existing?.lastProviderOpens ?: 0
                 )
             )
         )

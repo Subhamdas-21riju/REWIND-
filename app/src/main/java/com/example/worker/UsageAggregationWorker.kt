@@ -22,7 +22,7 @@ class UsageAggregationWorker(
             val repo = app.container.repository
             val prefs = repo.preferencesFlow.first()
             if (!prefs.demoModeEnabled && PermissionHelper.hasUsageStatsPermission(applicationContext)) {
-                repo.syncLiveUsage(daysBack = 7)
+                repo.syncLiveUsage(daysBack = 10)
             }
             Result.success()
         }.getOrElse { Result.retry() }

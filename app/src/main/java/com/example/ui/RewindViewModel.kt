@@ -2,10 +2,14 @@ package com.example.ui
 
 import android.app.Application
 import android.graphics.Bitmap
+import android.os.SystemClock
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.withContext
 import com.example.RewindApplication
 import com.example.data.model.AppCategory
 import com.example.data.model.AppMeta
@@ -84,8 +88,7 @@ data class RewindUiState(
     val wrappedState: WrappedState = WrappedState(),
     val importStatusMessage: String? = null,
     val importInProgress: Boolean = false,
-    val allSortedDates: List<String> = emptyList(),
-    val rawDailyUsage: List<DailyAppUsage> = emptyList()
+    val allSortedDates: List<String> = emptyList()
 )
 
 class RewindViewModel(
@@ -102,19 +105,10 @@ class RewindViewModel(
     private val wrappedPreviewLocked = MutableStateFlow(false)
     private val permissionsState = MutableStateFlow(PermissionHelper.snapshot(application))
     private val importStatus = MutableStateFlow<Pair<Boolean, String?>>(false to null)
+    private var lastAutoSyncElapsedMs: Long = 0L
 
     private val _toastEvent = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val toastEvent: SharedFlow<String> = _toastEvent.asSharedFlow()
-
-    private val uiExtras = combine(
-        activeTab,
-        analyticsPreset,
-        customRange,
-        roastVariant,
-        selectedAppPkg
-    ) { tab, preset, custom, variant, sheetPkg ->
-        UiExtraSnapshot(tab, preset, custom.first, custom.second, variant, sheetPkg)
-    }
 
     private val metaExtras = combine(
         wrappedOpen,
@@ -135,39 +129,92 @@ class RewindViewModel(
         DataSnapshot(prefs, apps, usage, summaries, hourly)
     }
 
-    val uiState: StateFlow<RewindUiState> = combine(
+    private val aggregatedDataFlow = combine(
         dataFlow,
-        repository.syncStatusFlow,
-        uiExtras,
-        metaExtras
-    ) { data, sync, ui, meta ->
+        analyticsPreset,
+        customRange
+    ) { data, preset, custom ->
         val sortedKeys = data.summaries.map { it.dateKey }.distinct().sorted()
+        val appMap = data.apps.associateBy { it.packageName }
+        val unlocksMap = data.summaries.associate { it.dateKey to it.unlocks }
+        val usageByDate = data.usage.groupBy { it.dateKey }
+
         val todayKeys = UsageAggregator.filterKeys(sortedKeys, DateRangePreset.TODAY)
-        val analyticsKeys = UsageAggregator.filterKeys(sortedKeys, ui.preset, ui.customStart, ui.customEnd)
+        val weekKeys = UsageAggregator.filterKeys(sortedKeys, DateRangePreset.WEEK)
         val monthKeys = UsageAggregator.filterKeys(sortedKeys, DateRangePreset.MONTH)
         val quarterKeys = UsageAggregator.filterKeys(sortedKeys, DateRangePreset.QUARTER)
         val yearKeys = UsageAggregator.filterKeys(sortedKeys, DateRangePreset.YEAR)
+        val analyticsKeys = UsageAggregator.filterKeys(sortedKeys, preset, custom.first, custom.second)
 
-        val todayAgg = UsageAggregator.aggregate(data.apps, data.usage, data.summaries, todayKeys)
-        val analyticsAgg = UsageAggregator.aggregate(data.apps, data.usage, data.summaries, analyticsKeys)
-        val monthAgg = UsageAggregator.aggregate(data.apps, data.usage, data.summaries, monthKeys)
-        val quarterAgg = UsageAggregator.aggregate(data.apps, data.usage, data.summaries, quarterKeys)
-        val yearAgg = UsageAggregator.aggregate(data.apps, data.usage, data.summaries, yearKeys)
-        val allAgg = UsageAggregator.aggregate(data.apps, data.usage, data.summaries, sortedKeys)
+        val todayAgg = UsageAggregator.aggregatePreGrouped(data.apps, appMap, unlocksMap, usageByDate, todayKeys)
+        val weekAgg = UsageAggregator.aggregatePreGrouped(data.apps, appMap, unlocksMap, usageByDate, weekKeys)
+        val analyticsAgg = when {
+            preset == DateRangePreset.TODAY -> todayAgg
+            preset == DateRangePreset.WEEK || analyticsKeys == weekKeys -> weekAgg
+            else -> UsageAggregator.aggregatePreGrouped(data.apps, appMap, unlocksMap, usageByDate, analyticsKeys)
+        }
+        val monthAgg = if (preset == DateRangePreset.MONTH) analyticsAgg
+        else UsageAggregator.aggregatePreGrouped(data.apps, appMap, unlocksMap, usageByDate, monthKeys)
+        val quarterAgg = if (preset == DateRangePreset.QUARTER) analyticsAgg
+        else UsageAggregator.aggregatePreGrouped(data.apps, appMap, unlocksMap, usageByDate, quarterKeys)
+        val yearAgg = if (preset == DateRangePreset.YEAR) analyticsAgg
+        else UsageAggregator.aggregatePreGrouped(data.apps, appMap, unlocksMap, usageByDate, yearKeys)
+        val allAgg = if (preset == DateRangePreset.ALL) analyticsAgg
+        else UsageAggregator.aggregatePreGrouped(data.apps, appMap, unlocksMap, usageByDate, sortedKeys)
 
-        val regret = UsageAggregator.buildRegretSummary(data.apps, data.usage, data.summaries, sortedKeys)
+        val regret = UsageAggregator.buildRegretSummaryFromAggregates(
+            today = todayAgg,
+            week = weekAgg,
+            month = monthAgg,
+            year = yearAgg,
+            all = allAgg,
+            totalDaysTracked = sortedKeys.size
+        )
         val trend = UsageAggregator.monthlyTrend(data.apps, data.usage, 12)
-        val roast = RoastEngine.evaluate(todayAgg, data.preferences.dailyWastedLimitMinutes, data.preferences.roastTone, ui.roastVariant)
 
-        val selectedApp = ui.sheetPkg?.let { pkg -> data.apps.firstOrNull { it.packageName == pkg } }
+        AggregatedSnapshot(
+            data = data,
+            preset = preset,
+            customStart = custom.first,
+            customEnd = custom.second,
+            sortedKeys = sortedKeys,
+            todayAgg = todayAgg,
+            analyticsAgg = analyticsAgg,
+            quarterAgg = quarterAgg,
+            yearAgg = yearAgg,
+            allAgg = allAgg,
+            monthAgg = monthAgg,
+            regret = regret,
+            trend = trend
+        )
+    }.flowOn(Dispatchers.Default)
+
+    private val fastUiFlow = combine(
+        activeTab,
+        roastVariant,
+        selectedAppPkg
+    ) { tab, variant, sheetPkg ->
+        Triple(tab, variant, sheetPkg)
+    }
+
+    val uiState: StateFlow<RewindUiState> = combine(
+        aggregatedDataFlow,
+        repository.syncStatusFlow,
+        fastUiFlow,
+        metaExtras
+    ) { agg, sync, (tab, variant, sheetPkg), meta ->
+        val data = agg.data
+        val roast = RoastEngine.evaluate(agg.todayAgg, data.preferences.dailyWastedLimitMinutes, data.preferences.roastTone, variant)
+
+        val selectedApp = sheetPkg?.let { pkg -> data.apps.firstOrNull { it.packageName == pkg } }
         val selectedHistory = if (selectedApp != null) {
             val byDate = data.usage.filter { it.packageName == selectedApp.packageName }.associate { it.dateKey to it.minutes }
-            sortedKeys.map { dk -> dk to (byDate[dk] ?: 0) }
+            agg.sortedKeys.map { dk -> dk to (byDate[dk] ?: 0) }
         } else emptyList()
 
-        val daysTracked = if (meta.wrappedPreviewLocked) 14 else sortedKeys.size
+        val daysTracked = if (meta.wrappedPreviewLocked) 14 else agg.sortedKeys.size
         val wIsAnnual = meta.wrappedOpen ?: true
-        val wStats = if (wIsAnnual) yearAgg else monthAgg
+        val wStats = if (wIsAnnual) agg.yearAgg else agg.monthAgg
         val wSlides = if (meta.wrappedOpen != null) {
             WrappedGenerator.generate(isAnnual = wIsAnnual, stats = wStats)
         } else emptyList()
@@ -176,20 +223,20 @@ class RewindViewModel(
             isLoading = false,
             preferences = data.preferences,
             permissions = meta.permissions,
-            activeTab = ui.tab,
+            activeTab = tab,
             apps = data.apps,
-            todayAggregate = todayAgg,
-            analyticsPreset = ui.preset,
-            customStartDate = ui.customStart,
-            customEndDate = ui.customEnd,
-            analyticsAggregate = analyticsAgg,
-            quarterPreview = quarterAgg,
-            yearPreview = yearAgg,
-            allTimePreview = allAgg,
-            monthAggregate = monthAgg,
-            yearAggregate = yearAgg,
-            regretSummary = regret,
-            trend12Months = trend,
+            todayAggregate = agg.todayAgg,
+            analyticsPreset = agg.preset,
+            customStartDate = agg.customStart,
+            customEndDate = agg.customEnd,
+            analyticsAggregate = agg.analyticsAgg,
+            quarterPreview = agg.quarterAgg,
+            yearPreview = agg.yearAgg,
+            allTimePreview = agg.allAgg,
+            monthAggregate = agg.monthAgg,
+            yearAggregate = agg.yearAgg,
+            regretSummary = agg.regret,
+            trend12Months = agg.trend,
             todayHourly = data.hourly,
             roastAlert = roast,
             syncStatus = sync,
@@ -205,32 +252,39 @@ class RewindViewModel(
             ),
             importStatusMessage = meta.importMessage,
             importInProgress = meta.importInProgress,
-            allSortedDates = sortedKeys,
-            rawDailyUsage = data.usage
+            allSortedDates = agg.sortedKeys
         )
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000L),
-        initialValue = RewindUiState()
-    )
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = RewindUiState()
+        )
 
     init {
-        refreshPermissions()
-        viewModelScope.launch {
-            val perms = PermissionHelper.snapshot(getApplication())
-            if (perms.usageAccessGranted) {
-                repository.syncLiveUsage(daysBack = 10)
-            }
-        }
+        refreshPermissions(forceFullSync = true)
+    }
+
+    fun getCachedAppIcon(packageName: String): Bitmap? = repository.getCachedAppIcon(packageName)
+
+    suspend fun loadAppIconAsync(packageName: String): Bitmap? = withContext(Dispatchers.IO) {
+        repository.loadAppIcon(packageName)
     }
 
     fun loadAppIcon(packageName: String): Bitmap? = repository.loadAppIcon(packageName)
 
-    fun refreshPermissions() {
+    fun refreshPermissions(forceFullSync: Boolean = false) {
         val snap = PermissionHelper.snapshot(getApplication())
         permissionsState.value = snap
         if (snap.usageAccessGranted) {
-            viewModelScope.launch { repository.syncLiveUsage(daysBack = 10) }
+            val now = SystemClock.elapsedRealtime()
+            if (forceFullSync || now - lastAutoSyncElapsedMs >= 20_000L) {
+                lastAutoSyncElapsedMs = now
+                viewModelScope.launch {
+                    repository.syncLiveUsage(daysBack = if (forceFullSync) 10 else 2)
+                }
+            }
         }
     }
 
@@ -423,6 +477,13 @@ class RewindViewModel(
         }
     }
 
+    fun clearAllDemoData() {
+        viewModelScope.launch {
+            repository.clearAllDemoData()
+            _toastEvent.emit("All demo data cleared")
+        }
+    }
+
     fun emitToast(msg: String) {
         viewModelScope.launch { _toastEvent.emit(msg) }
     }
@@ -435,13 +496,20 @@ class RewindViewModel(
         val hourly: List<HourlyBucket>
     )
 
-    private data class UiExtraSnapshot(
-        val tab: NavTab,
+    private data class AggregatedSnapshot(
+        val data: DataSnapshot,
         val preset: DateRangePreset,
         val customStart: String?,
         val customEnd: String?,
-        val roastVariant: Int,
-        val sheetPkg: String?
+        val sortedKeys: List<String>,
+        val todayAgg: UsageAggregate,
+        val analyticsAgg: UsageAggregate,
+        val quarterAgg: UsageAggregate,
+        val yearAgg: UsageAggregate,
+        val allAgg: UsageAggregate,
+        val monthAgg: UsageAggregate,
+        val regret: RegretSummary,
+        val trend: List<MonthlyTrendPoint>
     )
 
     private data class MetaExtraSnapshot(

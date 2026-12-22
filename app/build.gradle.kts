@@ -16,8 +16,9 @@ android {
     applicationId = "com.aistudio.rewind.vktmxq"
     minSdk = 24
     targetSdk = 37
-    versionCode = 1
-    versionName = "1.0"
+    val ciRunNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
+    versionCode = (ciRunNumber?.plus(10)) ?: 2
+    versionName = if (ciRunNumber != null) "1.1.$ciRunNumber" else "1.1.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

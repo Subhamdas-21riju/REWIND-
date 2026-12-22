@@ -81,7 +81,7 @@ class DemoUsageDataProvider : UsageDataProvider {
         }
     }
 
-    override suspend fun fetchHistory(daysBack: Int): UsageSnapshotPayload = withContext(Dispatchers.Default) {
+    override suspend fun fetchHistory(daysBack: Int, knownApps: Map<String, String>): UsageSnapshotPayload = withContext(Dispatchers.Default) {
         val days = daysBack.coerceAtLeast(365)
         val rng = DeterministicRng(20261222L)
         val dailyUsage = mutableListOf<DailyAppUsage>()

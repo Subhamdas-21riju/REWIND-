@@ -17,7 +17,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,7 +30,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -58,7 +59,6 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -97,21 +97,17 @@ fun ScreenTimeDonutChart(
     val safeTotal = total.coerceAtLeast(1).toFloat()
 
     val sweepProgress = remember { Animatable(if (reduced) 1f else 0f) }
-    LaunchedEffect(productiveMinutes, neutralMinutes, wastedMinutes) {
+    LaunchedEffect(reduced) {
         if (reduced) sweepProgress.snapTo(1f)
-        else {
-            sweepProgress.snapTo(0.25f)
-            sweepProgress.animateTo(1f, tween(620, easing = FastOutSlowInEasing))
+        else if (sweepProgress.value < 0.99f) {
+            sweepProgress.snapTo(0.20f)
+            sweepProgress.animateTo(1f, tween(520, easing = FastOutSlowInEasing))
         }
     }
 
     val prodStroke by animateDpAsState(if (selectedCategory == AppCategory.PRODUCTIVE) 20.dp else 15.dp, spring(dampingRatio = 0.65f), label = "ps")
     val neutStroke by animateDpAsState(if (selectedCategory == AppCategory.NEUTRAL) 20.dp else 15.dp, spring(dampingRatio = 0.65f), label = "ns")
     val wastStroke by animateDpAsState(if (selectedCategory == AppCategory.WASTED) 20.dp else 15.dp, spring(dampingRatio = 0.65f), label = "ws")
-
-    val prodSweep = (productiveMinutes / safeTotal) * 360f * sweepProgress.value
-    val neutSweep = (neutralMinutes / safeTotal) * 360f * sweepProgress.value
-    val wastSweep = (wastedMinutes / safeTotal) * 360f * sweepProgress.value
 
     val centerValue = when (selectedCategory) {
         AppCategory.PRODUCTIVE -> productiveMinutes
@@ -157,6 +153,10 @@ fun ScreenTimeDonutChart(
             val baseInset = 24f
             val arcSize = Size(size.width - baseInset * 2, size.height - baseInset * 2)
             val topLeft = Offset(baseInset, baseInset)
+            val progress = sweepProgress.value
+            val prodSweep = (productiveMinutes / safeTotal) * 360f * progress
+            val neutSweep = (neutralMinutes / safeTotal) * 360f * progress
+            val wastSweep = (wastedMinutes / safeTotal) * 360f * progress
 
             // Track
             drawArc(
@@ -253,11 +253,24 @@ fun HourlyTimelineChart(
     val maxMin = remember(full24) { max(1, full24.maxOfOrNull { it.activeMinutes } ?: 1) }
 
     val progress = remember { Animatable(if (reduced) 1f else 0f) }
-    LaunchedEffect(full24) {
+    LaunchedEffect(reduced) {
         if (reduced) progress.snapTo(1f)
-        else {
+        else if (progress.value < 0.99f) {
             progress.snapTo(0.08f)
-            progress.animateTo(1f, spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessLow))
+            progress.animateTo(1f, spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow))
+        }
+    }
+
+    val barColors = remember(full24, maxMin, c) {
+        full24.map { b ->
+            val isPeak = b.activeMinutes >= maxMin * 0.78f && b.activeMinutes > 0
+            when {
+                b.activeMinutes <= 0 -> c.surfaceMuted
+                categoryForPackage(b.dominantPackage) == AppCategory.WASTED -> c.wasted
+                categoryForPackage(b.dominantPackage) == AppCategory.PRODUCTIVE -> c.productive
+                isPeak -> c.harsh
+                else -> c.neutral
+            }
         }
     }
 
@@ -272,53 +285,49 @@ fun HourlyTimelineChart(
     } else c.textTertiary
 
     Column(modifier = modifier.fillMaxWidth()) {
-        Row(
+        Canvas(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(94.dp)
-                .padding(horizontal = 2.dp),
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
-            verticalAlignment = Alignment.Bottom
-        ) {
-            full24.forEach { b ->
-                val isSelected = b.hour == selectedHour
-                val frac = (b.activeMinutes.toFloat() / maxMin.toFloat()).coerceIn(0f, 1f)
-                val barFraction = max(0.05f, frac * progress.value)
-                val isPeak = b.activeMinutes >= maxMin * 0.78f && b.activeMinutes > 0
-                val barColor = when {
-                    b.activeMinutes <= 0 -> c.surfaceMuted
-                    categoryForPackage(b.dominantPackage) == AppCategory.WASTED -> c.wasted
-                    categoryForPackage(b.dominantPackage) == AppCategory.PRODUCTIVE -> c.productive
-                    isPeak -> c.harsh
-                    else -> c.neutral
+                .padding(horizontal = 2.dp)
+                .pointerInput(full24) {
+                    detectTapGestures { offset ->
+                        val slotW = size.width / 24f
+                        val tappedHour = (offset.x / slotW).toInt().coerceIn(0, 23)
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onSelectHour(tappedHour)
+                    }
                 }
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onSelectHour(b.hour)
-                            }
-                        ),
-                    contentAlignment = Alignment.BottomCenter
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .fillMaxHeight(barFraction)
-                            .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp, bottomStart = 2.dp, bottomEnd = 2.dp))
-                            .background(barColor.copy(alpha = if (isSelected) 1f else 0.78f))
-                            .then(
-                                if (isSelected) Modifier.border(
-                                    1.dp,
-                                    c.textPrimary.copy(alpha = 0.65f),
-                                    RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp, bottomStart = 2.dp, bottomEnd = 2.dp)
-                                ) else Modifier
-                            )
+        ) {
+            val slotW = size.width / 24f
+            val gap = 3.dp.toPx()
+            val barW = (slotW - gap).coerceAtLeast(2.dp.toPx())
+            val anim = progress.value
+            val minH = size.height * 0.05f
+            val radius = 4.dp.toPx()
+            val strokeW = 1.dp.toPx()
+
+            for (i in 0..23) {
+                val b = full24[i]
+                val frac = (b.activeMinutes.toFloat() / maxMin.toFloat()).coerceIn(0f, 1f)
+                val barH = max(minH, size.height * frac * anim)
+                val isSelected = b.hour == selectedHour
+                val x = i * slotW + gap * 0.5f
+                val y = size.height - barH
+
+                drawRoundRect(
+                    color = barColors[i].copy(alpha = if (isSelected) 1f else 0.78f),
+                    topLeft = Offset(x, y),
+                    size = Size(barW, barH),
+                    cornerRadius = CornerRadius(radius, radius)
+                )
+                if (isSelected) {
+                    drawRoundRect(
+                        color = c.textPrimary.copy(alpha = 0.65f),
+                        topLeft = Offset(x, y),
+                        size = Size(barW, barH),
+                        cornerRadius = CornerRadius(radius, radius),
+                        style = Stroke(width = strokeW)
                     )
                 }
             }
@@ -383,11 +392,11 @@ fun YearlyTrendLineChart(
     var selectedIdx by remember(points) { mutableIntStateOf((points.size - 1).coerceAtLeast(0)) }
 
     val drawProgress = remember { Animatable(if (reduced) 1f else 0f) }
-    LaunchedEffect(points) {
+    LaunchedEffect(reduced) {
         if (reduced) drawProgress.snapTo(1f)
-        else {
+        else if (drawProgress.value < 0.99f) {
             drawProgress.snapTo(0f)
-            drawProgress.animateTo(1f, tween(820, easing = FastOutSlowInEasing))
+            drawProgress.animateTo(1f, tween(680, easing = FastOutSlowInEasing))
         }
     }
 
@@ -403,8 +412,9 @@ fun YearlyTrendLineChart(
         return
     }
 
-    val maxVal = max(1, points.maxOf { it.totalMinutes }).toFloat()
+    val maxVal = remember(points) { max(1, points.maxOf { it.totalMinutes }).toFloat() }
     val selPoint = points.getOrNull(selectedIdx.coerceIn(0, points.lastIndex))
+    val reusablePaths = remember { Array(3) { Path() } }
 
     Column(modifier = modifier.fillMaxWidth()) {
         Canvas(
@@ -436,8 +446,8 @@ fun YearlyTrendLineChart(
                 drawLine(c.border, Offset(0f, gy), Offset(w, gy), strokeWidth = 1.dp.toPx())
             }
 
-            fun drawSeries(values: (MonthlyTrendPoint) -> Int, color: Color) {
-                val path = Path()
+            fun drawSeries(path: Path, values: (MonthlyTrendPoint) -> Int, color: Color) {
+                path.reset()
                 for (i in 0 until visibleCount) {
                     val x = xAt(i)
                     val y = yAt(values(points[i]))
@@ -450,9 +460,9 @@ fun YearlyTrendLineChart(
                 )
             }
 
-            drawSeries({ it.totalMinutes }, c.accentBlue)
-            drawSeries({ it.productiveMinutes }, c.productive)
-            drawSeries({ it.wastedMinutes }, c.wasted)
+            drawSeries(reusablePaths[0], { it.totalMinutes }, c.accentBlue)
+            drawSeries(reusablePaths[1], { it.productiveMinutes }, c.productive)
+            drawSeries(reusablePaths[2], { it.wastedMinutes }, c.wasted)
 
             if (selPoint != null && selectedIdx < visibleCount) {
                 val sx = xAt(selectedIdx)
@@ -517,11 +527,11 @@ fun DailyComparisonBarChart(
     val maxVal = remember(slice) { max(1, slice.maxOfOrNull { it.totalMinutes } ?: 1) }
 
     val anim = remember { Animatable(if (reduced) 1f else 0f) }
-    LaunchedEffect(slice) {
+    LaunchedEffect(reduced) {
         if (reduced) anim.snapTo(1f)
-        else {
+        else if (anim.value < 0.99f) {
             anim.snapTo(0.08f)
-            anim.animateTo(1f, spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessLow))
+            anim.animateTo(1f, spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow))
         }
     }
 
@@ -584,9 +594,7 @@ fun PinchZoomHistoryChart(
     modifier: Modifier = Modifier
 ) {
     val c = RewindTheme.colors
-    val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
-    val scrollState = rememberScrollState()
     val scope = rememberCoroutineScope()
 
     if (history.isEmpty()) {
@@ -601,17 +609,24 @@ fun PinchZoomHistoryChart(
         return
     }
 
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = (history.size - 1).coerceAtLeast(0))
     var dayStepDp by remember { mutableFloatStateOf(46f) }
     var selectedIdx by remember(history) { mutableIntStateOf(history.lastIndex) }
     val maxMin = remember(history) { max(1, history.maxOfOrNull { it.second } ?: 1) }
 
     LaunchedEffect(history.size) {
-        // Align initially to latest day (Today)
-        scrollState.scrollTo(scrollState.maxValue)
+        listState.scrollToItem((history.size - 1).coerceAtLeast(0))
     }
 
     val visibleDaysEstimate = (320f / dayStepDp).roundToInt().coerceIn(3, 90)
     val selectedItem = history.getOrNull(selectedIdx.coerceIn(0, history.lastIndex))
+    val gapDp = when {
+        dayStepDp < 10f -> 0.5.dp
+        dayStepDp < 18f -> 1.5.dp
+        dayStepDp < 34f -> 2.5.dp
+        else -> 3.5.dp
+    }
+    val barShape = remember { RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp, bottomStart = 2.dp, bottomEnd = 2.dp) }
 
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
@@ -639,7 +654,7 @@ fun PinchZoomHistoryChart(
                 ZoomPillBtn("${visibleDaysEstimate}d") {
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     dayStepDp = 46f
-                    scope.launch { scrollState.animateScrollTo(scrollState.maxValue) }
+                    scope.launch { listState.animateScrollToItem((history.size - 1).coerceAtLeast(0)) }
                 }
                 ZoomPillBtn("+") {
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -661,19 +676,16 @@ fun PinchZoomHistoryChart(
                         }
                     }
                 }
-                .horizontalScroll(scrollState)
         ) {
-            Row(
-                modifier = Modifier.fillMaxHeight(),
+            LazyRow(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
                 verticalAlignment = Alignment.Bottom
             ) {
-                val gapDp = when {
-                    dayStepDp < 10f -> 0.5.dp
-                    dayStepDp < 18f -> 1.5.dp
-                    dayStepDp < 34f -> 2.5.dp
-                    else -> 3.5.dp
-                }
-                history.forEachIndexed { idx, (dateKey, min) ->
+                itemsIndexed(
+                    items = history,
+                    key = { _, item -> item.first }
+                ) { idx, (dateKey, min) ->
                     val isSel = idx == selectedIdx
                     val day = DateUtil.dayOfMonth(dateKey)
                     val isFirst = day == 1
@@ -724,14 +736,10 @@ fun PinchZoomHistoryChart(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .fillMaxHeight(heightFrac * if (showVal) 0.78f else 0.90f)
-                                        .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp, bottomStart = 2.dp, bottomEnd = 2.dp))
+                                        .clip(barShape)
                                         .background(barColor.copy(alpha = if (isSel) 1f else 0.80f))
                                         .then(
-                                            if (isSel) Modifier.border(
-                                                1.5.dp,
-                                                c.textPrimary,
-                                                RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp, bottomStart = 2.dp, bottomEnd = 2.dp)
-                                            ) else Modifier
+                                            if (isSel) Modifier.border(1.5.dp, c.textPrimary, barShape) else Modifier
                                         )
                                 )
                             }
@@ -779,8 +787,6 @@ fun PinchZoomHistoryChart(
                 )
             }
         }
-        // Keep density referenced cleanly if future pixel anchoring tweaks are added
-        val _ignored = density.density
     }
 }
 
