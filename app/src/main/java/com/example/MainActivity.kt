@@ -40,7 +40,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -82,14 +88,16 @@ class MainActivity : ComponentActivity() {
             }
 
             RewindTheme(themePreference = state.preferences.themePreference) {
-                RewindMeshBackground {
-                    when {
-                        state.isLoading -> {
+                when {
+                    state.isLoading -> {
+                        RewindMeshBackground {
                             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 CircularProgressIndicator(color = RewindTheme.colors.accentTeal)
                             }
                         }
-                        !state.preferences.onboardingCompleted -> {
+                    }
+                    !state.preferences.onboardingCompleted -> {
+                        RewindMeshBackground {
                             OnboardingScreen(
                                 permissions = state.permissions,
                                 onContinueLive = viewModel::completeOnboardingLive,
@@ -97,27 +105,44 @@ class MainActivity : ComponentActivity() {
                                 onRefreshPermissions = viewModel::refreshPermissions
                             )
                         }
-                        else -> {
-                            // Predictive Back: secondary tabs return to Home first
-                            if (state.activeTab != NavTab.HOME && !state.wrappedState.isOpen && state.selectedAppForSheet == null) {
-                                BackHandler { viewModel.selectTab(NavTab.HOME) }
-                            }
+                    }
+                    else -> {
+                        // Predictive Back: secondary tabs return to Home first
+                        if (state.activeTab != NavTab.HOME && !state.wrappedState.isOpen && state.selectedAppForSheet == null) {
+                            BackHandler { viewModel.selectTab(NavTab.HOME) }
+                        }
 
-                            val scrollState = rememberScrollState()
-                            LaunchedEffect(state.activeTab) {
-                                scrollState.scrollTo(0)
-                            }
+                        val scrollState = rememberScrollState()
+                        LaunchedEffect(state.activeTab) {
+                            scrollState.scrollTo(0)
+                        }
 
-                            Box(modifier = Modifier.fillMaxSize()) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .statusBarsPadding()
-                                        .verticalScroll(scrollState)
-                                        .padding(horizontal = 14.dp)
-                                        .widthIn(max = 560.dp)
-                                        .align(Alignment.TopCenter)
-                                ) {
+                        val backdropLayer = rememberGraphicsLayer()
+                        var backdropOffset by remember { mutableStateOf(Offset.Zero) }
+
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            // Recorded backdrop: mesh background + scrolling content for real-time frosted blur
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .onGloballyPositioned { backdropOffset = it.positionInRoot() }
+                                    .drawWithContent {
+                                        backdropLayer.record {
+                                            this@drawWithContent.drawContent()
+                                        }
+                                        drawLayer(backdropLayer)
+                                    }
+                            ) {
+                                RewindMeshBackground {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .statusBarsPadding()
+                                            .verticalScroll(scrollState)
+                                            .padding(horizontal = 14.dp)
+                                            .widthIn(max = 560.dp)
+                                            .align(Alignment.TopCenter)
+                                    ) {
                                     RewindTopBar(
                                         isDemoMode = state.preferences.demoModeEnabled,
                                         onSyncClick = viewModel::triggerSync
@@ -163,10 +188,12 @@ class MainActivity : ComponentActivity() {
                                                 state = state,
                                                 onDailyLimitChange = viewModel::setDailyWastedLimit,
                                                 onToggleCapsule = viewModel::setCapsuleEnabled,
+                                                onCapsuleTimerMode = viewModel::setCapsuleTimerMode,
                                                 onCapsuleAutoSwitch = viewModel::setCapsuleAutoSwitch,
                                                 onCapsuleOpacity = viewModel::setCapsuleOpacity,
                                                 onCapsuleScale = viewModel::setCapsuleScale,
                                                 onCapsuleCorner = viewModel::setCapsuleCorner,
+                                                onManagePinnedApps = { viewModel.selectTab(NavTab.APPS) },
                                                 onRoastTone = viewModel::setRoastTone,
                                                 onTheme = viewModel::setTheme,
                                                 onDemoMode = viewModel::setDemoMode,
@@ -181,16 +208,20 @@ class MainActivity : ComponentActivity() {
                                         }
                                     }
 
-                                    // Reserve space above floating frosted-glass capsule nav
-                                    Spacer(Modifier.height(106.dp))
+                                        // Reserve space above floating frosted-glass capsule nav
+                                        Spacer(Modifier.height(106.dp))
+                                    }
                                 }
+                            }
 
-                                // Light Frosted-Glass Floating Bottom Navigation Capsule
-                                FloatingGlassNavCapsule(
-                                    activeTab = state.activeTab,
-                                    onSelectTab = viewModel::selectTab,
-                                    modifier = Modifier.align(Alignment.BottomCenter)
-                                )
+                            // True Frosted-Glass Blurred Floating Bottom Navigation Capsule
+                            FloatingGlassNavCapsule(
+                                activeTab = state.activeTab,
+                                onSelectTab = viewModel::selectTab,
+                                backdropLayer = backdropLayer,
+                                backdropOffset = backdropOffset,
+                                modifier = Modifier.align(Alignment.BottomCenter)
+                            )
 
                                 // Floating One UI Confirmation Toast Pill
                                 AnimatedVisibility(
@@ -219,8 +250,8 @@ class MainActivity : ComponentActivity() {
 
                                 // App Detail Bottom Sheet
                                 state.selectedAppForSheet?.let { app ->
-                                    val iconBmp = remember(app.packageName, state.preferences.demoModeEnabled) {
-                                        if (state.preferences.demoModeEnabled) null else viewModel.loadAppIcon(app.packageName)
+                                    val iconBmp = remember(app.packageName) {
+                                        viewModel.loadAppIcon(app.packageName)
                                     }
                                     AppDetailSheet(
                                         app = app,
@@ -245,7 +276,6 @@ class MainActivity : ComponentActivity() {
                                         onShare = viewModel::shareWrappedCard
                                     )
                                 }
-                            }
                         }
                     }
                 }

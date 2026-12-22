@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.data.model.CapsuleCorner
+import com.example.data.model.PillTimerMode
 import com.example.data.model.RoastTone
 import com.example.data.model.ThemePreference
 import com.example.data.model.UserPreferences
@@ -30,6 +31,7 @@ class PreferencesManager(private val context: Context) {
         val CAPSULE_OPACITY = floatPreferencesKey("capsule_opacity")
         val CAPSULE_SCALE = floatPreferencesKey("capsule_scale")
         val CAPSULE_CORNER = stringPreferencesKey("capsule_corner")
+        val CAPSULE_TIMER_MODE = stringPreferencesKey("capsule_timer_mode")
         val LAST_SYNCED_AT = longPreferencesKey("last_synced_at")
     }
 
@@ -48,6 +50,8 @@ class PreferencesManager(private val context: Context) {
             capsuleScale = (p[Keys.CAPSULE_SCALE] ?: 1.0f).coerceIn(0.8f, 1.25f),
             capsuleCorner = runCatching { CapsuleCorner.valueOf(p[Keys.CAPSULE_CORNER] ?: "TOP_RIGHT") }
                 .getOrDefault(CapsuleCorner.TOP_RIGHT),
+            capsuleTimerMode = runCatching { PillTimerMode.valueOf(p[Keys.CAPSULE_TIMER_MODE] ?: "TODAYS_TOTAL") }
+                .getOrDefault(PillTimerMode.TODAYS_TOTAL),
             lastSyncedAt = p[Keys.LAST_SYNCED_AT] ?: 0L
         )
     }
@@ -92,6 +96,10 @@ class PreferencesManager(private val context: Context) {
         context.rewindDataStore.edit { it[Keys.CAPSULE_CORNER] = corner.name }
     }
 
+    suspend fun setCapsuleTimerMode(mode: PillTimerMode) {
+        context.rewindDataStore.edit { it[Keys.CAPSULE_TIMER_MODE] = mode.name }
+    }
+
     suspend fun setLastSyncedAt(timestamp: Long) {
         context.rewindDataStore.edit { it[Keys.LAST_SYNCED_AT] = timestamp }
     }
@@ -108,6 +116,7 @@ class PreferencesManager(private val context: Context) {
             it[Keys.CAPSULE_OPACITY] = prefs.capsuleOpacity.coerceIn(0.45f, 1.0f)
             it[Keys.CAPSULE_SCALE] = prefs.capsuleScale.coerceIn(0.8f, 1.25f)
             it[Keys.CAPSULE_CORNER] = prefs.capsuleCorner.name
+            it[Keys.CAPSULE_TIMER_MODE] = prefs.capsuleTimerMode.name
             it[Keys.LAST_SYNCED_AT] = prefs.lastSyncedAt
         }
     }

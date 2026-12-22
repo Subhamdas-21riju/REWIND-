@@ -27,6 +27,17 @@ enum class CapsuleCorner(val label: String) {
     BOTTOM_RIGHT("Bottom right")
 }
 
+enum class PillTimerMode(val label: String, val subtitle: String) {
+    CURRENT_SESSION(
+        label = "Current Session",
+        subtitle = "Resets to 00:00 each time you open an enabled app"
+    ),
+    TODAYS_TOTAL(
+        label = "Today's Total",
+        subtitle = "Shows cumulative time spent in that app today"
+    )
+}
+
 enum class CapsuleHealth {
     TRACKING, SAFE, APPROACHING, NEAR_LIMIT, EXCEEDED
 }
@@ -95,6 +106,7 @@ data class UserPreferences(
     val capsuleOpacity: Float = 0.88f,
     val capsuleScale: Float = 1.0f,
     val capsuleCorner: CapsuleCorner = CapsuleCorner.TOP_RIGHT,
+    val capsuleTimerMode: PillTimerMode = PillTimerMode.TODAYS_TOTAL,
     val lastSyncedAt: Long = 0L
 )
 

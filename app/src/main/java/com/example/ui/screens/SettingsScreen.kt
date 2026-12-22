@@ -4,6 +4,15 @@ import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -15,15 +24,24 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -43,16 +61,21 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.CapsuleCorner
+import com.example.data.model.PillTimerMode
 import com.example.data.model.RoastTone
 import com.example.data.model.ThemePreference
 import com.example.domain.DurationFormatter
@@ -62,6 +85,7 @@ import com.example.ui.components.OneUiCard
 import com.example.ui.components.OneUiFilterChip
 import com.example.ui.components.RoastBannerCard
 import com.example.ui.components.StaggeredEntrance
+import com.example.ui.theme.CapsuleGreen
 import com.example.ui.theme.RewindTheme
 import com.example.util.DateUtil
 import com.example.util.PermissionHelper
@@ -74,10 +98,12 @@ fun SettingsScreen(
     state: RewindUiState,
     onDailyLimitChange: (Int) -> Unit,
     onToggleCapsule: (Boolean) -> Unit,
+    onCapsuleTimerMode: (PillTimerMode) -> Unit,
     onCapsuleAutoSwitch: (Boolean) -> Unit,
     onCapsuleOpacity: (Float) -> Unit,
     onCapsuleScale: (Float) -> Unit,
     onCapsuleCorner: (CapsuleCorner) -> Unit,
+    onManagePinnedApps: () -> Unit = {},
     onRoastTone: (RoastTone) -> Unit,
     onTheme: (ThemePreference) -> Unit,
     onDemoMode: (Boolean) -> Unit,
@@ -177,42 +203,135 @@ fun SettingsScreen(
             }
         }
 
-        // Floating PiP Capsule Customization
+        // Pop Timer Pill Section
         StaggeredEntrance(1) {
+            val pinnedApps = remember(state.apps) { state.apps.filter { it.isPinnedToCapsule } }
+            val previewApp = pinnedApps.firstOrNull() ?: state.apps.firstOrNull()
+            val previewTodayMinutes = remember(state.todayAggregate, previewApp) {
+                if (previewApp == null) 0
+                else state.todayAggregate.appEntries.firstOrNull { it.app.packageName == previewApp.packageName }?.minutes ?: 0
+            }
+
             OneUiCard {
+                // Header row with icon + title + master toggle
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Floating PiP Capsule", style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
-                        Text("Native system overlay live timer", style = MaterialTheme.typography.labelSmall, color = c.textSecondary)
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(c.accentTeal.copy(alpha = 0.14f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Timer,
+                                contentDescription = null,
+                                tint = c.accentTeal,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Pop Timer Pill",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = c.textPrimary
+                            )
+                            Text(
+                                text = "Appears only when an enabled app is open",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = c.textSecondary
+                            )
+                        }
                     }
                     Switch(
                         checked = prefs.capsuleEnabled,
                         onCheckedChange = onToggleCapsule,
-                        colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = c.accentTeal),
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = c.accentTeal
+                        ),
                         modifier = Modifier.testTag("settings_capsule_switch")
                     )
                 }
+
+                Spacer(Modifier.height(14.dp))
+
+                // Live Preview Stage
+                PopTimerPillPreview(
+                    timerMode = prefs.capsuleTimerMode,
+                    appName = previewApp?.appName ?: "Enabled app",
+                    todayMinutes = previewTodayMinutes,
+                    opacity = opacitySlider,
+                    scale = scaleSlider,
+                    enabled = prefs.capsuleEnabled
+                )
+
+                Spacer(Modifier.height(16.dp))
+
+                // Timer Mode Selector
+                Text(
+                    text = "TIMER MODE",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = c.textSecondary
+                )
                 Spacer(Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Auto-switch to foreground app", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
-                    Switch(
-                        checked = prefs.capsuleAutoSwitch,
-                        onCheckedChange = onCapsuleAutoSwitch,
-                        colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = c.accentTeal)
-                    )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PillTimerMode.entries.forEach { mode ->
+                        val isSelected = prefs.capsuleTimerMode == mode
+                        val sampleBadge = when (mode) {
+                            PillTimerMode.CURRENT_SESSION -> "00:00"
+                            PillTimerMode.TODAYS_TOTAL -> DurationFormatter.formatTimerSeconds(previewTodayMinutes * 60L)
+                        }
+                        val tag = when (mode) {
+                            PillTimerMode.CURRENT_SESSION -> "pill_mode_current_session"
+                            PillTimerMode.TODAYS_TOTAL -> "pill_mode_todays_total"
+                        }
+                        PillTimerModeOptionCard(
+                            title = mode.label,
+                            subtitle = mode.subtitle,
+                            badgeText = sampleBadge,
+                            selected = isSelected,
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onCapsuleTimerMode(mode)
+                            },
+                            modifier = Modifier.testTag(tag)
+                        )
+                    }
                 }
+
+                Spacer(Modifier.height(16.dp))
+                HorizontalDivider(color = c.border, thickness = 1.dp)
+                Spacer(Modifier.height(14.dp))
+
+                // Behavior & Appearance
+                Text(
+                    text = "APPEARANCE & BEHAVIOR",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = c.textSecondary
+                )
                 Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "Hides automatically when you leave an enabled app, return Home, open REWIND, or lock your screen. Tap the pill for quick controls or drag to snap to either edge.",
+                    style = MaterialTheme.typography.labelSmall.copy(lineHeight = 17.sp),
+                    color = c.textSecondary
+                )
+                Spacer(Modifier.height(10.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("Opacity", style = MaterialTheme.typography.labelSmall, color = c.textSecondary)
-                    Text("${(opacitySlider * 100).roundToInt()}%", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = c.textPrimary)
+                    Text(
+                        "${(opacitySlider * 100).roundToInt()}%",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"),
+                        color = c.textPrimary
+                    )
                 }
                 Slider(
                     value = opacitySlider,
@@ -223,7 +342,11 @@ fun SettingsScreen(
                 )
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("Size", style = MaterialTheme.typography.labelSmall, color = c.textSecondary)
-                    Text("${(scaleSlider * 100).roundToInt()}%", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = c.textPrimary)
+                    Text(
+                        "${(scaleSlider * 100).roundToInt()}%",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"),
+                        color = c.textPrimary
+                    )
                 }
                 Slider(
                     value = scaleSlider,
@@ -232,12 +355,66 @@ fun SettingsScreen(
                     valueRange = 0.85f..1.20f,
                     colors = SliderDefaults.colors(thumbColor = c.accentTeal, activeTrackColor = c.accentTeal)
                 )
+                Spacer(Modifier.height(4.dp))
+                Text("Default corner", style = MaterialTheme.typography.labelSmall, color = c.textSecondary)
+                Spacer(Modifier.height(6.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     CapsuleCorner.entries.forEach { corner ->
                         OneUiFilterChip(corner.label, prefs.capsuleCorner == corner, { onCapsuleCorner(corner) })
+                    }
+                }
+
+                Spacer(Modifier.height(14.dp))
+                HorizontalDivider(color = c.border, thickness = 1.dp)
+                Spacer(Modifier.height(12.dp))
+
+                // Enabled Apps Summary
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(c.surfaceMuted)
+                        .clickable(onClick = onManagePinnedApps)
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                        .testTag("settings_pill_manage_apps"),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Enabled apps (${pinnedApps.size})",
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = c.textPrimary
+                        )
+                        Text(
+                            text = if (pinnedApps.isEmpty()) {
+                                "No apps enabled — pin apps so the pill knows when to appear"
+                            } else {
+                                pinnedApps.joinToString(", ") { it.appName }
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (pinnedApps.isEmpty()) c.warning else c.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "Manage",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = c.accentTeal
+                        )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = "Manage enabled apps",
+                            tint = c.accentTeal,
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
                 }
             }
@@ -479,6 +656,173 @@ private fun SegmentedThreeRow(
                     color = if (sel) c.textPrimary else c.textSecondary
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun PopTimerPillPreview(
+    timerMode: PillTimerMode,
+    appName: String,
+    todayMinutes: Int,
+    opacity: Float,
+    scale: Float,
+    enabled: Boolean
+) {
+    val c = RewindTheme.colors
+    val animatedScale by animateFloatAsState(
+        targetValue = scale.coerceIn(0.85f, 1.2f),
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "pillPreviewScale"
+    )
+    val animatedAlpha by animateFloatAsState(
+        targetValue = opacity.coerceIn(0.5f, 1f),
+        animationSpec = tween(180),
+        label = "pillPreviewAlpha"
+    )
+    val modeChip = when (timerMode) {
+        PillTimerMode.CURRENT_SESSION -> "Current Session"
+        PillTimerMode.TODAYS_TOTAL -> "Today's Total"
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(c.surfaceMuted)
+            .border(1.dp, c.border, RoundedCornerShape(18.dp))
+            .padding(vertical = 16.dp, horizontal = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            text = if (enabled) "LIVE PREVIEW" else "PREVIEW · OFF",
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, letterSpacing = 0.8.sp, fontWeight = FontWeight.Bold),
+            color = c.textSecondary
+        )
+        Spacer(Modifier.height(12.dp))
+        Box(
+            modifier = Modifier
+                .scale(animatedScale)
+                .shadow(8.dp, CircleShape, ambientColor = c.textPrimary.copy(alpha = 0.16f))
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surface.copy(alpha = animatedAlpha))
+                .border(1.dp, c.borderStrong, CircleShape)
+                .padding(horizontal = 12.dp, vertical = 6.dp)
+        ) {
+            AnimatedContent(
+                targetState = timerMode,
+                transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
+                label = "pillPreviewContent"
+            ) { mode ->
+                val timeText = when (mode) {
+                    PillTimerMode.CURRENT_SESSION -> "00:00"
+                    PillTimerMode.TODAYS_TOTAL -> DurationFormatter.formatTimerSeconds(todayMinutes * 60L)
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(if (enabled) CapsuleGreen else c.textSecondary.copy(alpha = 0.5f))
+                    )
+                    Text(
+                        text = timeText,
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = c.textPrimary
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(
+            text = "$modeChip · $appName · Matches app theme",
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+            color = c.textSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun PillTimerModeOptionCard(
+    title: String,
+    subtitle: String,
+    badgeText: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val c = RewindTheme.colors
+    val containerColor by animateColorAsState(
+        targetValue = if (selected) c.accentTeal.copy(alpha = 0.12f) else c.surfaceMuted,
+        animationSpec = tween(180),
+        label = "pillModeContainer"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) c.accentTeal else c.border,
+        animationSpec = tween(180),
+        label = "pillModeBorder"
+    )
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 64.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(containerColor)
+            .border(width = if (selected) 1.5.dp else 1.dp, color = borderColor, shape = RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Icon(
+            imageVector = if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+            contentDescription = if (selected) "$title selected" else "Select $title",
+            tint = if (selected) c.accentTeal else c.textSecondary,
+            modifier = Modifier.size(22.dp)
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    color = c.textPrimary
+                )
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(if (selected) MaterialTheme.colorScheme.surface else c.border.copy(alpha = 0.45f))
+                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = badgeText,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = if (selected) c.accentTeal else c.textSecondary
+                    )
+                }
+            }
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall.copy(lineHeight = 16.sp),
+                color = c.textSecondary
+            )
         }
     }
 }

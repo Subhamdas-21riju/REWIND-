@@ -236,8 +236,8 @@ fun AppsScreen(
                     )
                 } else {
                     filteredEntries.forEachIndexed { idx, entry ->
-                        val bmp = remember(entry.app.packageName, state.preferences.demoModeEnabled) {
-                            if (state.preferences.demoModeEnabled) null else loadIcon(entry.app.packageName)
+                        val bmp = remember(entry.app.packageName) {
+                            loadIcon(entry.app.packageName)
                         }
                         if (filterMode == AppsFilterMode.CAPSULE) {
                             Column(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {

@@ -18,6 +18,7 @@ import com.example.data.model.CapsuleCorner
 import com.example.data.model.DailyAppUsage
 import com.example.data.model.DailySummary
 import com.example.data.model.HourlyBucket
+import com.example.data.model.PillTimerMode
 import com.example.data.model.RoastTone
 import com.example.data.model.SyncStatus
 import com.example.data.model.ThemePreference
@@ -87,6 +88,10 @@ class RewindRepository(
 
     fun getForegroundPackage(demoMode: Boolean): String? {
         return if (demoMode) demoProvider.getForegroundPackage() else androidProvider.getForegroundPackage()
+    }
+
+    fun resetForegroundTracking() {
+        androidProvider.resetForegroundTracking()
     }
 
     suspend fun ensureDemoSeeded() = withContext(Dispatchers.IO) {
@@ -263,6 +268,10 @@ class RewindRepository(
 
     suspend fun setCapsuleCorner(corner: CapsuleCorner) {
         preferencesManager.setCapsuleCorner(corner)
+    }
+
+    suspend fun setCapsuleTimerMode(mode: PillTimerMode) {
+        preferencesManager.setCapsuleTimerMode(mode)
     }
 
     suspend fun exportJson(): String = withContext(Dispatchers.IO) {

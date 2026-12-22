@@ -5,6 +5,7 @@ import com.example.data.local.DailySummaryEntity
 import com.example.data.local.DailyUsageEntity
 import com.example.data.model.AppCategory
 import com.example.data.model.CapsuleCorner
+import com.example.data.model.PillTimerMode
 import com.example.data.model.RoastTone
 import com.example.data.model.ThemePreference
 import com.example.data.model.UserPreferences
@@ -42,6 +43,7 @@ object BackupSerializer {
             put("capsuleOpacity", prefs.capsuleOpacity.toDouble())
             put("capsuleScale", prefs.capsuleScale.toDouble())
             put("capsuleCorner", prefs.capsuleCorner.name)
+            put("capsuleTimerMode", prefs.capsuleTimerMode.name)
         }
         root.put("preferences", prefsObj)
 
@@ -179,6 +181,7 @@ object BackupSerializer {
                 capsuleOpacity = p.optDouble("capsuleOpacity", 0.88).toFloat().coerceIn(0.45f, 1.0f),
                 capsuleScale = p.optDouble("capsuleScale", 1.0).toFloat().coerceIn(0.8f, 1.25f),
                 capsuleCorner = runCatching { CapsuleCorner.valueOf(p.optString("capsuleCorner", "TOP_RIGHT")) }.getOrDefault(CapsuleCorner.TOP_RIGHT),
+                capsuleTimerMode = runCatching { PillTimerMode.valueOf(p.optString("capsuleTimerMode", "TODAYS_TOTAL")) }.getOrDefault(PillTimerMode.TODAYS_TOTAL),
                 lastSyncedAt = now
             )
         }

@@ -364,8 +364,8 @@ fun HomeScreen(
                     )
                 } else {
                     topEntries.forEachIndexed { idx, entry ->
-                        val iconBmp = remember(entry.app.packageName, state.preferences.demoModeEnabled) {
-                            if (state.preferences.demoModeEnabled) null else loadIcon(entry.app.packageName)
+                        val iconBmp = remember(entry.app.packageName) {
+                            loadIcon(entry.app.packageName)
                         }
                         Row(
                             modifier = Modifier

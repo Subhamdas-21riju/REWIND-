@@ -491,8 +491,8 @@ fun AnalyticsScreen(
                     Text("No app usage found in this date range.", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
                 } else {
                     entries.forEachIndexed { idx, entry ->
-                        val bmp = remember(entry.app.packageName, state.preferences.demoModeEnabled) {
-                            if (state.preferences.demoModeEnabled) null else loadIcon(entry.app.packageName)
+                        val bmp = remember(entry.app.packageName) {
+                            loadIcon(entry.app.packageName)
                         }
                         Row(
                             modifier = Modifier

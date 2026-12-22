@@ -15,6 +15,7 @@ import com.example.data.model.DailySummary
 import com.example.data.model.DateRangePreset
 import com.example.data.model.HourlyBucket
 import com.example.data.model.NavTab
+import com.example.data.model.PillTimerMode
 import com.example.data.model.RoastTone
 import com.example.data.model.SyncStatus
 import com.example.data.model.ThemePreference
@@ -350,6 +351,13 @@ class RewindViewModel(
 
     fun setCapsuleCorner(corner: CapsuleCorner) {
         viewModelScope.launch { repository.setCapsuleCorner(corner) }
+    }
+
+    fun setCapsuleTimerMode(mode: PillTimerMode) {
+        viewModelScope.launch {
+            repository.setCapsuleTimerMode(mode)
+            _toastEvent.emit("Pop Timer Pill: ${mode.label}")
+        }
     }
 
     fun toggleWrappedLockPreview() {

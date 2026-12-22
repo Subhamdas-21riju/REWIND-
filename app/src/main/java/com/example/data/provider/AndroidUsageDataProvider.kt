@@ -28,6 +28,13 @@ class AndroidUsageDataProvider(
     override val sourceId: String = "LIVE"
 
     private val iconCache = object : LruCache<String, Bitmap>(64) {}
+    private var lastEventTimestampMs: Long = 0L
+    private var lastKnownForegroundPkg: String? = null
+
+    fun resetForegroundTracking() {
+        lastEventTimestampMs = 0L
+        lastKnownForegroundPkg = null
+    }
 
     private val knownWastedKeywords = listOf(
         "instagram", "youtube", "netflix", "tiktok", "musically", "twitter", "reddit",
@@ -199,27 +206,78 @@ class AndroidUsageDataProvider(
     }
 
     override fun getForegroundPackage(): String? {
-        if (!PermissionHelper.hasUsageStatsPermission(context)) return null
+        if (!PermissionHelper.hasUsageStatsPermission(context)) {
+            resetForegroundTracking()
+            return null
+        }
         val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager ?: return null
-        val end = System.currentTimeMillis()
-        val start = end - 120_000L
-        val events = runCatching { usm.queryEvents(start, end) }.getOrNull() ?: return null
-        var lastPkg: String? = null
-        val ev = UsageEvents.Event()
-        while (events.hasNextEvent()) {
-            events.getNextEvent(ev)
-            if (ev.eventType == UsageEvents.Event.ACTIVITY_RESUMED) {
-                lastPkg = ev.packageName
+        val now = System.currentTimeMillis()
+        val isColdStart = lastEventTimestampMs <= 0L
+        val start = if (isColdStart) {
+            now - 1_800_000L // 30 minutes initial lookback so long sessions are detected
+        } else {
+            (lastEventTimestampMs - 1_500L).coerceAtLeast(now - 3_600_000L)
+        }
+
+        val events = runCatching { usm.queryEvents(start, now) }.getOrNull()
+        var sawStateEvent = false
+        var latestPkg: String? = lastKnownForegroundPkg
+        var maxTs = lastEventTimestampMs
+
+        if (events != null) {
+            val ev = UsageEvents.Event()
+            while (events.hasNextEvent()) {
+                events.getNextEvent(ev)
+                val ts = ev.timeStamp
+                if (ts > maxTs) maxTs = ts
+
+                when {
+                    ev.eventType == UsageEvents.Event.ACTIVITY_RESUMED -> {
+                        val pkg = ev.packageName
+                        if (!pkg.isNullOrBlank()) {
+                            latestPkg = pkg
+                            sawStateEvent = true
+                        }
+                    }
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
+                        (ev.eventType == UsageEvents.Event.SCREEN_NON_INTERACTIVE ||
+                            ev.eventType == UsageEvents.Event.KEYGUARD_SHOWN) -> {
+                        latestPkg = null
+                        sawStateEvent = true
+                    }
+                }
             }
         }
-        return lastPkg
+
+        if (sawStateEvent) {
+            lastKnownForegroundPkg = latestPkg
+        } else if (isColdStart && lastKnownForegroundPkg == null) {
+            // Fallback on service cold start if no events fell inside the last 30 min
+            val stats = runCatching {
+                usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, now - 3_600_000L, now)
+            }.getOrNull()
+            val recent = stats
+                ?.filter { !it.packageName.isNullOrBlank() && it.lastTimeUsed >= now - 1_800_000L }
+                ?.maxByOrNull { it.lastTimeUsed }
+            lastKnownForegroundPkg = recent?.packageName
+        }
+
+        lastEventTimestampMs = maxTs.coerceAtLeast(now - 1_000L)
+        return lastKnownForegroundPkg
     }
 
     fun loadAppIcon(packageName: String): Bitmap? {
         iconCache.get(packageName)?.let { return it }
+        val pm = context.packageManager
+        val drawable = runCatching { pm.getApplicationIcon(packageName) }.getOrNull()
+            ?: runCatching {
+                pm.getLaunchIntentForPackage(packageName)?.let { intent ->
+                    pm.getActivityIcon(intent)
+                }
+            }.getOrNull()
+            ?: return null
         return runCatching {
-            val drawable = context.packageManager.getApplicationIcon(packageName)
-            drawableToBitmap(drawable, 96).also { iconCache.put(packageName, it) }
+            drawableToBitmap(drawable, 144).also { iconCache.put(packageName, it) }
         }.getOrNull()
     }
 

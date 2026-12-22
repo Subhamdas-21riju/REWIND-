@@ -1,7 +1,9 @@
 package com.example.ui.components
 
 import android.graphics.Bitmap
+import android.os.Build
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -39,6 +41,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -82,12 +85,20 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -345,100 +356,250 @@ fun RewindTopBar(
     }
 }
 
-/** Light frosted-glass Samsung One UI floating bottom navigation capsule: 4 icon-only tabs, NO labels, NO Wrapped tab. */
+/** Frosted-glass Samsung One UI floating bottom navigation capsule with real-time backdrop blur (API 31+) and icon + label tabs. */
 @Composable
 fun FloatingGlassNavCapsule(
     activeTab: NavTab,
     onSelectTab: (NavTab) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    backdropLayer: GraphicsLayer? = null,
+    backdropOffset: Offset = Offset.Zero
 ) {
     val c = RewindTheme.colors
     val tabs = remember { NavTab.entries }
     val activeIdx = tabs.indexOf(activeTab).coerceAtLeast(0)
     val haptics = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    var pillOrigin by remember { mutableStateOf(Offset.Zero) }
+
+    val blurRadiusPx = with(density) { 26.dp.toPx() }
+    val blurEffect = remember(blurRadiusPx) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            BlurEffect(blurRadiusPx, blurRadiusPx, TileMode.Clamp)
+        } else {
+            null
+        }
+    }
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(bottom = 14.dp, start = 20.dp, end = 20.dp),
+            .padding(bottom = 14.dp, start = 16.dp, end = 16.dp),
         contentAlignment = Alignment.Center
     ) {
-        BoxWithConstraints(
+        val surfaceColor = MaterialTheme.colorScheme.surface
+        val hasRealBlur = backdropLayer != null && blurEffect != null
+        val glassFillBrush = remember(c.isDark, c.navGlass, surfaceColor, hasRealBlur) {
+            if (c.isDark) {
+                Brush.verticalGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = if (hasRealBlur) 0.11f else 0.14f),
+                        c.navGlass.copy(alpha = if (hasRealBlur) 0.44f else 0.72f),
+                        surfaceColor.copy(alpha = if (hasRealBlur) 0.52f else 0.80f)
+                    )
+                )
+            } else {
+                Brush.verticalGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = if (hasRealBlur) 0.58f else 0.82f),
+                        c.navGlass.copy(alpha = if (hasRealBlur) 0.42f else 0.66f),
+                        surfaceColor.copy(alpha = if (hasRealBlur) 0.34f else 0.56f)
+                    )
+                )
+            }
+        }
+        val glassSheenBrush = remember(c.isDark) {
+            Brush.linearGradient(
+                colors = if (c.isDark) {
+                    listOf(
+                        Color.White.copy(alpha = 0.16f),
+                        Color.White.copy(alpha = 0.04f),
+                        Color.Transparent
+                    )
+                } else {
+                    listOf(
+                        Color.White.copy(alpha = 0.62f),
+                        Color.White.copy(alpha = 0.16f),
+                        Color.Transparent
+                    )
+                }
+            )
+        }
+        val glassRimBrush = remember(c.isDark, c.textPrimary) {
+            Brush.verticalGradient(
+                colors = if (c.isDark) {
+                    listOf(
+                        Color.White.copy(alpha = 0.36f),
+                        Color.White.copy(alpha = 0.12f),
+                        Color.White.copy(alpha = 0.18f)
+                    )
+                } else {
+                    listOf(
+                        Color.White.copy(alpha = 0.96f),
+                        c.textPrimary.copy(alpha = 0.09f),
+                        c.textPrimary.copy(alpha = 0.15f)
+                    )
+                }
+            )
+        }
+        val activePillBrush = remember(c.isDark, c.accentTeal) {
+            if (c.isDark) {
+                Brush.verticalGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.18f),
+                        c.accentTeal.copy(alpha = 0.22f)
+                    )
+                )
+            } else {
+                Brush.verticalGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.84f),
+                        c.accentTeal.copy(alpha = 0.16f)
+                    )
+                )
+            }
+        }
+        val activePillBorder = remember(c.isDark) {
+            if (c.isDark) Color.White.copy(alpha = 0.20f) else Color.White.copy(alpha = 0.92f)
+        }
+
+        // Full-bleed frosted pill shell (clip applied outside so the blur fills edge-to-edge)
+        Box(
             modifier = Modifier
-                .width(312.dp)
-                .height(62.dp)
+                .fillMaxWidth()
+                .widthIn(max = 368.dp)
+                .height(66.dp)
+                .onGloballyPositioned { pillOrigin = it.positionInRoot() }
                 .shadow(
-                    elevation = if (c.isDark) 18.dp else 10.dp,
+                    elevation = if (c.isDark) 22.dp else 14.dp,
                     shape = CircleShape,
-                    ambientColor = Color.Black.copy(alpha = if (c.isDark) 0.45f else 0.12f),
-                    spotColor = Color.Black.copy(alpha = if (c.isDark) 0.45f else 0.14f)
+                    ambientColor = Color.Black.copy(alpha = if (c.isDark) 0.55f else 0.16f),
+                    spotColor = Color.Black.copy(alpha = if (c.isDark) 0.55f else 0.18f)
                 )
                 .clip(CircleShape)
-                .background(c.navGlass)
-                .border(1.dp, c.navBorder, CircleShape)
-                .padding(5.dp)
         ) {
-            val slotWidth = maxWidth / tabs.size
-            val pillOffset by animateDpAsState(
-                targetValue = slotWidth * activeIdx,
-                animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
-                label = "navPillOffset"
-            )
+            // Layer 1: Live blurred backdrop pixels sampled from behind this pill
+            if (backdropLayer != null && blurEffect != null) {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .graphicsLayer {
+                            renderEffect = blurEffect
+                            clip = false
+                        }
+                        .drawBehind {
+                            if (backdropLayer.size.width > 0 && backdropLayer.size.height > 0) {
+                                val dx = -(pillOrigin.x - backdropOffset.x)
+                                val dy = -(pillOrigin.y - backdropOffset.y)
+                                translate(left = dx, top = dy) {
+                                    drawLayer(backdropLayer)
+                                }
+                            }
+                        }
+                )
+            }
 
-            // Gliding active pill indicator
+            // Layer 2: Translucent frosted glass tint + specular sheen + hairline rim border
             Box(
                 modifier = Modifier
-                    .offset(x = pillOffset)
-                    .width(slotWidth)
-                    .fillMaxHeight()
-                    .clip(CircleShape)
-                    .background(c.navPill)
+                    .matchParentSize()
+                    .background(glassFillBrush)
+                    .background(glassSheenBrush)
+                    .border(1.dp, glassRimBrush, CircleShape)
             )
 
-            Row(modifier = Modifier.fillMaxSize()) {
-                tabs.forEach { tab ->
-                    val selected = tab == activeTab
-                    val iconScale by animateFloatAsState(
-                        targetValue = if (selected) 1.08f else 0.96f,
-                        animationSpec = spring(dampingRatio = 0.6f, stiffness = 460f),
-                        label = "navIconScale"
-                    )
-                    val icon = when (tab) {
-                        NavTab.HOME -> if (selected) Icons.Rounded.Home else Icons.Outlined.Home
-                        NavTab.ANALYTICS -> if (selected) Icons.Rounded.Analytics else Icons.Outlined.Analytics
-                        NavTab.APPS -> if (selected) Icons.Rounded.GridView else Icons.Outlined.GridView
-                        NavTab.SETTINGS -> if (selected) Icons.Rounded.Settings else Icons.Outlined.Settings
-                    }
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .clip(CircleShape)
-                            .testTag("nav_tab_${tab.name.lowercase()}")
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                onClick = {
-                                    if (!selected) {
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        onSelectTab(tab)
-                                    }
-                                }
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = tab.label,
-                            tint = if (selected) c.accentTeal else c.textSecondary,
-                            modifier = Modifier
-                                .size(24.dp)
-                                .graphicsLayer {
-                                    scaleX = iconScale
-                                    scaleY = iconScale
-                                }
+            // Layer 3: Padded tab content + gliding frosted lens indicator
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(5.dp)
+            ) {
+                val slotWidth = maxWidth / tabs.size
+                val pillOffset by animateDpAsState(
+                    targetValue = slotWidth * activeIdx,
+                    animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
+                    label = "navPillOffset"
+                )
+
+                // Frosted gliding active lens indicator
+                Box(
+                    modifier = Modifier
+                        .offset(x = pillOffset)
+                        .width(slotWidth)
+                        .fillMaxHeight()
+                        .clip(CircleShape)
+                        .background(activePillBrush)
+                        .border(0.75.dp, activePillBorder, CircleShape)
+                )
+
+                Row(modifier = Modifier.fillMaxSize()) {
+                    tabs.forEach { tab ->
+                        val selected = tab == activeTab
+                        val iconScale by animateFloatAsState(
+                            targetValue = if (selected) 1.08f else 0.96f,
+                            animationSpec = spring(dampingRatio = 0.6f, stiffness = 460f),
+                            label = "navIconScale"
                         )
+                        val icon = when (tab) {
+                            NavTab.HOME -> if (selected) Icons.Rounded.Home else Icons.Outlined.Home
+                            NavTab.ANALYTICS -> if (selected) Icons.Rounded.Analytics else Icons.Outlined.Analytics
+                            NavTab.APPS -> if (selected) Icons.Rounded.GridView else Icons.Outlined.GridView
+                            NavTab.SETTINGS -> if (selected) Icons.Rounded.Settings else Icons.Outlined.Settings
+                        }
+                        val itemTint by animateColorAsState(
+                            targetValue = if (selected) c.accentTeal else c.textSecondary,
+                            animationSpec = tween(180),
+                            label = "navItemTint"
+                        )
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .clip(CircleShape)
+                                .testTag("nav_tab_${tab.name.lowercase()}")
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = {
+                                        if (!selected) {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onSelectTab(tab)
+                                        }
+                                    }
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center,
+                                modifier = Modifier.padding(horizontal = 4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = tab.label,
+                                    tint = itemTint,
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .graphicsLayer {
+                                            scaleX = iconScale
+                                            scaleY = iconScale
+                                        }
+                                )
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = tab.label,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 10.5.sp,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                    ),
+                                    color = itemTint,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -455,6 +616,7 @@ fun AppBadgeIcon(
     modifier: Modifier = Modifier
 ) {
     val shape = RoundedCornerShape(size * 0.31f)
+    val c = RewindTheme.colors
     if (iconBitmap != null) {
         Image(
             bitmap = iconBitmap.asImageBitmap(),
@@ -463,6 +625,7 @@ fun AppBadgeIcon(
             modifier = modifier
                 .size(size)
                 .clip(shape)
+                .border(0.75.dp, c.border, shape)
         )
     } else {
         val bgColor = Color(app.colorHex)

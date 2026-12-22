@@ -4,10 +4,10 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 
-// Brand Accent (used sparingly)
-val AccentTeal = Color(0xFF009688)
-val AccentBlue = Color(0xFF1976D2)
-val AccentTealBright = Color(0xFF00BFA5)
+// Brand Accent (Samsung One UI Blue)
+val AccentTeal = Color(0xFF2563EB)
+val AccentBlue = Color(0xFF0284C7)
+val AccentTealBright = Color(0xFF3B82F6)
 
 // Semantic Colors
 val ProductiveGreen = Color(0xFF2E7D5B)
@@ -47,8 +47,8 @@ val LightTextSecondary = Color(0xFF5D6673)
 val LightTextTertiary = Color(0xFF838D9A)
 val LightBorder = Color(0x1414171C)
 val LightBorderStrong = Color(0x2414171C)
-val LightNavGlass = Color(0xC2FFFFFF)
-val LightNavPill = Color(0x1414171C)
+val LightNavGlass = Color(0xA6FFFFFF)
+val LightNavPill = Color(0x222563EB)
 
 // Dark Theme Surfaces (OLED Charcoal)
 val DarkBg = Color(0xFF0C0D10)
@@ -60,8 +60,8 @@ val DarkTextSecondary = Color(0xFF9BA4B2)
 val DarkTextTertiary = Color(0xFF6F7887)
 val DarkBorder = Color(0x14FFFFFF)
 val DarkBorderStrong = Color(0x24FFFFFF)
-val DarkNavGlass = Color(0xC21C1F26)
-val DarkNavPill = Color(0x1FFFFFFF)
+val DarkNavGlass = Color(0xA8181B22)
+val DarkNavPill = Color(0x2C3B82F6)
 
 // Wrapped Spotify-Inspired Constants
 val WrappedSpotifyGreen = Color(0xFF1ED760)
@@ -127,9 +127,9 @@ val LightExtraColors = RewindExtraColors(
     harshBg = HarshOrangeBgLight,
     accentTeal = AccentTeal,
     accentBlue = AccentBlue,
-    accentSoft = Color(0x1F009688),
-    meshTopLeft = Color(0x16009688),
-    meshTopRight = Color(0x121976D2)
+    accentSoft = Color(0x1F2563EB),
+    meshTopLeft = Color(0x162563EB),
+    meshTopRight = Color(0x120EA5E9)
 )
 
 val DarkExtraColors = RewindExtraColors(
@@ -154,11 +154,11 @@ val DarkExtraColors = RewindExtraColors(
     warningBg = WarningAmberBgDark,
     harsh = Color(0xFFEB8F46),
     harshBg = HarshOrangeBgDark,
-    accentTeal = Color(0xFF26B8A8),
-    accentBlue = Color(0xFF4A9AF5),
-    accentSoft = Color(0x28009688),
-    meshTopLeft = Color(0x21009688),
-    meshTopRight = Color(0x1C1976D2)
+    accentTeal = Color(0xFF3B82F6),
+    accentBlue = Color(0xFF38BDF8),
+    accentSoft = Color(0x283B82F6),
+    meshTopLeft = Color(0x212563EB),
+    meshTopRight = Color(0x1C38BDF8)
 )
 
 val LocalRewindColors = staticCompositionLocalOf { LightExtraColors }
