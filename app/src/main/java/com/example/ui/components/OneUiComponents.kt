@@ -605,6 +605,86 @@ fun FrostedTopHeaderOverlay(
     }
 }
 
+/** Pinned frosted-glass bottom veil whose hardware blur and gradient feather seamlessly above the floating nav bar. */
+@Composable
+fun FrostedBottomBlurOverlay(
+    backdropLayer: GraphicsLayer? = null,
+    backdropOrigin: LayerOriginHolder? = null,
+    modifier: Modifier = Modifier
+) {
+    val c = RewindTheme.colors
+    val bg = MaterialTheme.colorScheme.background
+    val overlayOrigin = remember { LayerOriginHolder() }
+    val canHardwareBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && backdropLayer != null && backdropOrigin != null
+    val blurPx = with(LocalDensity.current) { 12.dp.toPx() }
+    val glassBlurEffect = remember(blurPx, canHardwareBlur) {
+        if (canHardwareBlur) BlurEffect(blurPx, blurPx, TileMode.Clamp) else null
+    }
+    val featherMaskBrush = remember {
+        Brush.verticalGradient(
+            0.00f to Color.Transparent,
+            0.18f to Color(0x66000000),
+            0.38f to Color.Black,
+            1.00f to Color.Black
+        )
+    }
+    val bottomTintBrush = remember(c.isDark, c.isAmoled, bg, canHardwareBlur) {
+        val bottomAlpha = if (canHardwareBlur) 0.72f else 0.94f
+        val midAlpha = if (canHardwareBlur) 0.48f else 0.78f
+        Brush.verticalGradient(
+            0.00f to Color.Transparent,
+            0.16f to bg.copy(alpha = midAlpha * 0.25f),
+            0.40f to bg.copy(alpha = midAlpha),
+            1.00f to bg.copy(alpha = bottomAlpha)
+        )
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .onGloballyPositioned { overlayOrigin.offset = it.positionInRoot() }
+    ) {
+        if (canHardwareBlur && glassBlurEffect != null && backdropLayer != null && backdropOrigin != null) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                    .drawWithContent {
+                        drawContent()
+                        drawRect(brush = featherMaskBrush, blendMode = BlendMode.DstIn)
+                    }
+            ) {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .clipToBounds()
+                        .graphicsLayer { renderEffect = glassBlurEffect }
+                        .drawBehind {
+                            val dx = backdropOrigin.offset.x - overlayOrigin.offset.x
+                            val dy = backdropOrigin.offset.y - overlayOrigin.offset.y
+                            translate(left = dx, top = dy) {
+                                drawLayer(backdropLayer)
+                            }
+                        }
+                )
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .background(bottomTintBrush)
+        )
+
+        Spacer(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .height(106.dp)
+        )
+    }
+}
+
 /** Real-time frosted-glass floating bottom navigation capsule with isolated Android 12+ BlurEffect and gliding lens. */
 @Composable
 fun FloatingGlassNavCapsule(

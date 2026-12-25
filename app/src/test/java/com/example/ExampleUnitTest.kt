@@ -1,16 +1,25 @@
 package com.example
 
-import org.junit.Assert.*
+import com.example.domain.DurationFormatter
+import com.example.widget.RewindWidgetRenderer
+import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/**
- * Example local unit test, which will execute on the development machine (host).
- *
- * See [testing documentation](http://d.android.com/tools/testing).
- */
 class ExampleUnitTest {
-  @Test
-  fun addition_isCorrect() {
-    assertEquals(4, 2 + 2)
-  }
+    @Test
+    fun widgetCompactFormatting_formatsMinutesHoursAndDaysCorrectly() {
+        assertEquals("0m", DurationFormatter.formatWidgetCompact(0))
+        assertEquals("42m", DurationFormatter.formatWidgetCompact(42))
+        assertEquals("4h 05m", DurationFormatter.formatWidgetCompact(245))
+        assertEquals("1d 00h", DurationFormatter.formatWidgetCompact(1440))
+        assertEquals("18d 06h", DurationFormatter.formatWidgetCompact(18 * 1440 + 6 * 60 + 25))
+    }
+
+    @Test
+    fun widgetSharePercent_clampsAndHandlesZeroTotal() {
+        assertEquals(0, RewindWidgetRenderer.computePercent(30, 0))
+        assertEquals(44, RewindWidgetRenderer.computePercent(44, 100))
+        assertEquals(100, RewindWidgetRenderer.computePercent(120, 100))
+    }
 }
+

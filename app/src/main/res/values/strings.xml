@@ -19,4 +19,10 @@
     <string name="capsule_notification_title">REWIND Capsule Active</string>
     <string name="capsule_notification_text">Tracking pinned app screen time</string>
     <string name="fgs_special_use_subtype">Floating screen time accountability capsule overlay displaying live timer for user-pinned apps</string>
+    <string name="widget_today_wasted_name">Today Wasted Time</string>
+    <string name="widget_today_wasted_desc">2×1 frosted pill showing today\'s wasted screen time and share ring.</string>
+    <string name="widget_year_wasted_name">This Year Wasted Time</string>
+    <string name="widget_year_wasted_desc">2×1 frosted pill showing cumulative yearly wasted time and share ring.</string>
+    <string name="widget_year_productive_name">Year Productive Time</string>
+    <string name="widget_year_productive_desc">2×1 frosted pill showing cumulative yearly productive time and share ring.</string>
 </resources>

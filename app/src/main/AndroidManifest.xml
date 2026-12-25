@@ -43,6 +43,7 @@
             android:name=".MainActivity"
             android:exported="true"
             android:label="@string/app_name"
+            android:launchMode="singleTop"
             android:theme="@style/Theme.MyApplication"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
@@ -72,6 +73,43 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+
+        <!-- Home Screen Widgets (2x1 Frosted Dark Glass Pill Tiles) -->
+        <receiver
+            android:name=".widget.TodayWastedWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_today_wasted_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_today_wasted_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.YearWastedWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_year_wasted_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_year_wasted_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.YearProductiveWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_year_productive_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_year_productive_info" />
+        </receiver>
 
     </application>
 

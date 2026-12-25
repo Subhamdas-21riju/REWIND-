@@ -1,5 +1,6 @@
 package com.example
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -52,6 +53,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.NavTab
 import com.example.ui.RewindViewModel
 import com.example.ui.components.FloatingGlassNavCapsule
+import com.example.ui.components.FrostedBottomBlurOverlay
 import com.example.ui.components.FrostedTopHeaderOverlay
 import com.example.ui.components.LayerOriginHolder
 import com.example.ui.components.RewindMeshBackground
@@ -64,6 +66,7 @@ import com.example.ui.screens.OnboardingScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.WrappedStoryPlayer
 import com.example.ui.theme.RewindTheme
+import com.example.widget.RewindWidgetDestinations
 import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
@@ -75,6 +78,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        handleWidgetLaunchIntent(intent)
 
         setContent {
             val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -231,6 +235,13 @@ class MainActivity : ComponentActivity() {
                                 modifier = Modifier.align(Alignment.TopCenter)
                             )
 
+                            // Frosted Bottom Veil with feathered top blur blending smoothly under the floating nav pill
+                            FrostedBottomBlurOverlay(
+                                backdropLayer = backdropLayer,
+                                backdropOrigin = backdropOrigin,
+                                modifier = Modifier.align(Alignment.BottomCenter)
+                            )
+
                             // Frosted Glass Floating Bottom Navigation Capsule with real-time backdrop blur
                             FloatingGlassNavCapsule(
                                 activeTab = state.activeTab,
@@ -302,8 +313,23 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleWidgetLaunchIntent(intent)
+    }
+
     override fun onResume() {
         super.onResume()
         viewModel.refreshPermissions()
+    }
+
+    private fun handleWidgetLaunchIntent(launchIntent: Intent?) {
+        val dest = launchIntent?.getStringExtra(RewindWidgetDestinations.EXTRA_WIDGET_DESTINATION) ?: return
+        launchIntent.removeExtra(RewindWidgetDestinations.EXTRA_WIDGET_DESTINATION)
+        when (dest) {
+            RewindWidgetDestinations.DEST_HOME -> viewModel.selectTab(NavTab.HOME)
+            RewindWidgetDestinations.DEST_ANALYTICS_YEAR -> viewModel.openYearAnalyticsFromWidget()
+        }
     }
 }

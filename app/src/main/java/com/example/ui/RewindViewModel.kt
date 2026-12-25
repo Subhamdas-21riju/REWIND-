@@ -357,6 +357,13 @@ class RewindViewModel(
         analyticsPreset.value = preset
     }
 
+    fun openYearAnalyticsFromWidget() {
+        wrappedOpen.value = null
+        selectedAppPkg.value = null
+        analyticsPreset.value = DateRangePreset.YEAR
+        activeTab.value = NavTab.ANALYTICS
+    }
+
     fun applyCustomDateRange(start: String, end: String) {
         customRange.value = start to end
         analyticsPreset.value = DateRangePreset.CUSTOM

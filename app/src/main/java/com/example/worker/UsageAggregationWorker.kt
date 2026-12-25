@@ -8,6 +8,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.example.RewindApplication
 import com.example.util.PermissionHelper
+import com.example.widget.RewindWidgetUpdater
 import kotlinx.coroutines.flow.first
 import java.util.concurrent.TimeUnit
 
@@ -24,6 +25,7 @@ class UsageAggregationWorker(
             if (!prefs.demoModeEnabled && PermissionHelper.hasUsageStatsPermission(applicationContext)) {
                 repo.syncLiveUsage(daysBack = 10)
             }
+            RewindWidgetUpdater.updateAll(applicationContext)
             Result.success()
         }.getOrElse { Result.retry() }
     }

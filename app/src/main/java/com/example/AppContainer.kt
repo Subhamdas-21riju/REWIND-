@@ -6,6 +6,7 @@ import com.example.data.local.RewindDatabase
 import com.example.data.provider.AndroidUsageDataProvider
 import com.example.data.provider.DemoUsageDataProvider
 import com.example.data.repository.RewindRepository
+import com.example.widget.RewindWidgetUpdater
 
 class AppContainer(context: Context) {
     private val appContext = context.applicationContext
@@ -21,7 +22,8 @@ class AppContainer(context: Context) {
             syncQueueDao = database.syncQueueDao(),
             preferencesManager = preferencesManager,
             androidProvider = androidUsageProvider,
-            demoProvider = demoUsageProvider
+            demoProvider = demoUsageProvider,
+            onUsageDataChanged = { RewindWidgetUpdater.refreshAsync(appContext) }
         )
     }
 }

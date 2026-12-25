@@ -58,5 +58,17 @@ object DurationFormatter {
         }
     }
 
+    fun formatWidgetCompact(rawMinutes: Number): String {
+        val total = max(0, rawMinutes.toDouble().roundToInt())
+        if (total >= 1440) {
+            val d = total / 1440
+            val h = (total % 1440) / 60
+            return "${d}d ${pad2(h)}h"
+        }
+        val h = total / 60
+        val m = total % 60
+        return if (h == 0) "${m}m" else "${h}h ${pad2(m)}m"
+    }
+
     private fun pad2(v: Int): String = v.coerceAtLeast(0).toString().padStart(2, '0')
 }

@@ -41,7 +41,8 @@ class RewindRepository(
     private val syncQueueDao: SyncQueueDao,
     private val preferencesManager: PreferencesManager,
     private val androidProvider: AndroidUsageDataProvider,
-    private val demoProvider: DemoUsageDataProvider
+    private val demoProvider: DemoUsageDataProvider,
+    private val onUsageDataChanged: () -> Unit = {}
 ) {
 
     val preferencesFlow: Flow<UserPreferences> = preferencesManager.preferencesFlow
@@ -149,6 +150,7 @@ class RewindRepository(
             preferencesManager.setDemoMode(true)
         }
         preferencesManager.setLastSyncedAt(now)
+        onUsageDataChanged()
     }
 
     suspend fun clearAllDemoData() = withContext(Dispatchers.IO) {
@@ -163,6 +165,7 @@ class RewindRepository(
         preferencesManager.setLastSyncedAt(0L)
         preferencesManager.setDemoMode(false)
         preferencesManager.setWrappedUnlockShown(false)
+        onUsageDataChanged()
     }
 
     suspend fun syncLiveUsage(daysBack: Int = 10) = withContext(Dispatchers.IO) {
@@ -216,6 +219,7 @@ class RewindRepository(
             .distinct()
             .take(45)
             .forEach { androidProvider.loadAppIcon(it) }
+        onUsageDataChanged()
     }
 
     suspend fun reconcileAndFlushSync(): SyncStatus = withContext(Dispatchers.IO) {
@@ -242,6 +246,7 @@ class RewindRepository(
         syncQueueDao.enqueue(
             SyncQueueEntity(entityType = "APP_META", entityKey = packageName, action = "CLASSIFY_${category.name}", timestamp = now)
         )
+        onUsageDataChanged()
     }
 
     suspend fun updateAppLimit(packageName: String, limitMinutes: Int) = withContext(Dispatchers.IO) {
@@ -286,6 +291,7 @@ class RewindRepository(
         syncQueueDao.enqueue(
             SyncQueueEntity(entityType = "USAGE", entityKey = "${today}_$packageName", action = "ADD_${extraMinutes}M", timestamp = now)
         )
+        onUsageDataChanged()
     }
 
     suspend fun setDailyWastedLimit(minutes: Int) {
@@ -305,6 +311,7 @@ class RewindRepository(
     suspend fun setDemoMode(enabled: Boolean) {
         preferencesManager.setDemoMode(enabled)
         if (enabled) ensureDemoSeeded() else syncLiveUsage(daysBack = 10)
+        onUsageDataChanged()
     }
 
     suspend fun setOnboardingCompleted(done: Boolean) {
@@ -377,6 +384,7 @@ class RewindRepository(
             syncQueueDao.enqueue(
                 SyncQueueEntity(entityType = "BACKUP", entityKey = if (isJson) "JSON" else "CSV", action = "IMPORT", timestamp = System.currentTimeMillis())
             )
+            onUsageDataChanged()
         }
         parsed
     }
