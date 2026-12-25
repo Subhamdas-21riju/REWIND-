@@ -4,13 +4,23 @@ import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,12 +33,16 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.AutoGraph
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Lock
@@ -43,14 +57,27 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
@@ -61,13 +88,24 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.util.lerp
 import com.example.R
 import com.example.ui.components.OneUiCard
-import com.example.ui.components.StaggeredEntrance
+import com.example.ui.components.bouncyClickable
 import com.example.ui.theme.CapsuleGreen
+import com.example.ui.theme.CapsuleRed
+import com.example.ui.theme.CapsuleYellow
 import com.example.ui.theme.RewindTheme
+import com.example.ui.theme.WrappedEmerald
+import com.example.ui.theme.WrappedForest
+import com.example.ui.theme.WrappedMagenta
+import com.example.ui.theme.WrappedOrange
+import com.example.ui.theme.WrappedPurple
+import com.example.ui.theme.WrappedSpotifyGreen
 import com.example.util.PermissionHelper
 import com.example.util.PermissionStatusSnapshot
+import kotlinx.coroutines.launch
+import kotlin.math.absoluteValue
 
 @Composable
 fun OnboardingScreen(
@@ -79,6 +117,9 @@ fun OnboardingScreen(
     val c = RewindTheme.colors
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val pagerState = rememberPagerState(pageCount = { 4 })
+
     val notifLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { onRefreshPermissions() }
@@ -97,314 +138,761 @@ fun OnboardingScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 14.dp)
-                .widthIn(max = 540.dp)
+                .widthIn(max = 560.dp)
                 .align(Alignment.TopCenter)
+                .padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
-            // Editorial Hero Banner Card
-            StaggeredEntrance(0) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(238.dp)
-                        .shadow(
-                            elevation = if (c.isDark) 20.dp else 12.dp,
-                            shape = RoundedCornerShape(28.dp),
-                            ambientColor = c.accentTeal.copy(alpha = 0.25f)
-                        )
-                        .clip(RoundedCornerShape(28.dp))
-                        .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(28.dp))
-                ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.img_onboarding_hero_1797970725812),
-                        contentDescription = "REWIND focus illustration",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-
-                    // Rich scrim for crisp legibility over the artwork
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    colors = listOf(
-                                        Color(0x660B0C0E),
-                                        Color(0x280B0C0E),
-                                        Color(0xDE0B0C0E)
-                                    )
-                                )
-                            )
-                    )
-
-                    // Top row: Brand pill + Pop Timer Pill teaser
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp)
-                            .align(Alignment.TopCenter),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.16f))
-                                .border(0.75.dp, Color.White.copy(alpha = 0.28f), CircleShape)
-                                .padding(horizontal = 12.dp, vertical = 6.dp)
-                        ) {
-                            Text(
-                                text = "REWIND",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.ExtraBold,
-                                    letterSpacing = 1.6.sp
-                                ),
-                                color = Color.White
-                            )
-                        }
-
-                        // Compact Pop Timer Pill teaser matching the real floating pill
-                        Row(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(Color(0xCC141821))
-                                .border(0.75.dp, Color.White.copy(alpha = 0.22f), CircleShape)
-                                .padding(horizontal = 11.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(CapsuleGreen)
-                            )
-                            Text(
-                                text = "00:00",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    fontFeatureSettings = "tnum"
-                                ),
-                                color = Color.White
-                            )
-                        }
-                    }
-
-                    // Bottom hero typography
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .align(Alignment.BottomStart)
-                            .padding(horizontal = 20.dp, vertical = 18.dp)
-                    ) {
-                        Text(
-                            text = "Own your time,\nwithout guesswork.",
-                            style = MaterialTheme.typography.headlineLarge.copy(
-                                fontSize = 29.sp,
-                                lineHeight = 33.sp,
-                                fontWeight = FontWeight.ExtraBold
-                            ),
-                            color = Color.White
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = "Track Productive vs. Wasted hours and keep your history even across reinstalls.",
-                            style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
-                            color = Color.White.copy(alpha = 0.84f)
-                        )
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(12.dp))
-
-            // Horizontal Feature Highlights Strip
-            StaggeredEntrance(1) {
+            // Top Brand + Skip Row
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 2.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    FeatureHighlightPill(Icons.Rounded.AutoGraph, "Smart Categories")
-                    FeatureHighlightPill(Icons.Rounded.Timer, "Pop Timer Pill")
-                    FeatureHighlightPill(Icons.Rounded.Lock, "100% On-Device")
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(c.surfaceGlass)
+                            .border(1.dp, c.border, CircleShape)
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = "REWIND",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = 1.6.sp
+                            ),
+                            color = c.textPrimary
+                        )
+                    }
+                    Text(
+                        text = "${pagerState.currentPage + 1} / 4",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = c.textTertiary
+                    )
+                }
+
+                AnimatedVisibility(
+                    visible = pagerState.currentPage < 3,
+                    enter = fadeIn(tween(180)),
+                    exit = fadeOut(tween(140))
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(CircleShape)
+                            .background(c.surfaceMuted)
+                            .border(1.dp, c.border, CircleShape)
+                            .bouncyClickable(pressedScale = 0.93f) {
+                                scope.launch { pagerState.animateScrollToPage(3) }
+                            }
+                            .padding(horizontal = 14.dp, vertical = 7.dp)
+                            .testTag("onboarding_skip_button"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Skip",
+                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
+                            color = c.textSecondary
+                        )
+                    }
                 }
             }
 
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(8.dp))
 
-            // Quick Setup Permissions Card
-            StaggeredEntrance(2) {
-                OneUiCard(padding = 16.dp) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Shield,
-                                contentDescription = null,
-                                tint = c.accentTeal,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = "QUICK SETUP",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = c.accentTeal
-                            )
+            // Interactive 4-Slide App Presentation Pager
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                pageSpacing = 14.dp
+            ) { page ->
+                val pageOffset = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction).absoluteValue.coerceIn(0f, 1f)
+                val pageScale = lerp(0.955f, 1f, 1f - pageOffset)
+                val pageAlpha = lerp(0.72f, 1f, 1f - pageOffset)
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            scaleX = pageScale
+                            scaleY = pageScale
+                            alpha = pageAlpha
                         }
+                ) {
+                    when (page) {
+                        0 -> SlideWelcomeOverview()
+                        1 -> SlidePopTimerShowcase()
+                        2 -> SlideTrendsAndWrappedShowcase()
+                        else -> SlideQuickSetup(
+                            permissions = permissions,
+                            readyCount = readyCount,
+                            onRequestUsage = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                PermissionHelper.launchSafely(
+                                    context,
+                                    PermissionHelper.usageAccessSettingsIntent(context)
+                                )
+                            },
+                            onRequestOverlay = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                PermissionHelper.launchSafely(
+                                    context,
+                                    PermissionHelper.overlaySettingsIntent(context)
+                                )
+                            },
+                            onRequestNotifications = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                    notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                } else {
+                                    onRefreshPermissions()
+                                }
+                            },
+                            onContinueLive = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onContinueLive()
+                            },
+                            onExploreDemo = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onExploreDemo()
+                            }
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            // Animated Page Dots + Next / Setup Footer
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    repeat(4) { idx ->
+                        val active = idx == pagerState.currentPage
+                        val dotWidth by animateDpAsState(
+                            targetValue = if (active) 24.dp else 7.dp,
+                            animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
+                            label = "pagerDotW"
+                        )
+                        val dotColor by animateColorAsState(
+                            targetValue = if (active) c.accentTeal else c.textTertiary.copy(alpha = 0.35f),
+                            animationSpec = tween(180),
+                            label = "pagerDotC"
+                        )
                         Box(
                             modifier = Modifier
+                                .height(7.dp)
+                                .width(dotWidth)
                                 .clip(CircleShape)
-                                .background(
-                                    if (permissions.usageAccessGranted) c.productiveBg
-                                    else c.accentTeal.copy(alpha = 0.14f)
-                                )
-                                .padding(horizontal = 10.dp, vertical = 4.dp)
-                        ) {
-                            Text(
-                                text = if (permissions.usageAccessGranted) "Ready · $readyCount/3" else "$readyCount of 3 granted",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold
-                                ),
-                                color = if (permissions.usageAccessGranted) c.productive else c.accentTeal
-                            )
-                        }
+                                .background(dotColor)
+                                .clickable {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    scope.launch { pagerState.animateScrollToPage(idx) }
+                                }
+                        )
                     }
-
-                    Spacer(Modifier.height(12.dp))
-
-                    PermissionActionRow(
-                        icon = Icons.Rounded.QueryStats,
-                        title = "Usage Access",
-                        subtitle = "Required for live screen time, unlocks & continuous app history.",
-                        requiredBadge = "Required",
-                        granted = permissions.usageAccessGranted,
-                        onClick = {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            PermissionHelper.launchSafely(
-                                context,
-                                PermissionHelper.usageAccessSettingsIntent(context)
-                            )
-                        }
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    PermissionActionRow(
-                        icon = Icons.Rounded.PictureInPictureAlt,
-                        title = "Display Over Other Apps",
-                        subtitle = "Powers the Pop Timer Pill inside enabled apps.",
-                        requiredBadge = null,
-                        granted = permissions.overlayGranted,
-                        onClick = {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            PermissionHelper.launchSafely(
-                                context,
-                                PermissionHelper.overlaySettingsIntent(context)
-                            )
-                        }
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    PermissionActionRow(
-                        icon = Icons.Rounded.Notifications,
-                        title = "Notifications",
-                        subtitle = "Keeps the Pop Timer Pill watcher active reliably.",
-                        requiredBadge = null,
-                        granted = permissions.notificationsGranted,
-                        onClick = {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                            } else {
-                                onRefreshPermissions()
-                            }
-                        }
-                    )
                 }
-            }
 
-            Spacer(Modifier.height(18.dp))
-
-            // Primary & Secondary CTAs
-            StaggeredEntrance(3) {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
+                if (pagerState.currentPage < 3) {
                     Button(
                         onClick = {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onContinueLive()
+                            scope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) }
                         },
                         shape = CircleShape,
                         colors = ButtonDefaults.buttonColors(containerColor = c.accentTeal),
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 54.dp)
-                            .testTag("onboarding_continue_live_button")
+                            .heightIn(min = 48.dp)
+                            .testTag("onboarding_next_button")
                     ) {
                         Text(
-                            text = if (permissions.usageAccessGranted) "Start Live Tracking" else "Continue to REWIND",
-                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp, fontWeight = FontWeight.Bold),
+                            text = if (pagerState.currentPage == 2) "Setup" else "Next",
+                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp, fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onPrimary
                         )
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onExploreDemo()
-                        },
-                        shape = CircleShape,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 50.dp)
-                            .testTag("onboarding_demo_button")
-                    ) {
-                        Text(
-                            text = "Explore 380-Day Demo Data",
-                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp),
-                            color = c.textPrimary
+                        Spacer(Modifier.width(6.dp))
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(17.dp)
                         )
                     }
+                } else {
+                    Text(
+                        text = "Swipe back to review",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = c.textTertiary
+                    )
                 }
             }
-            Spacer(Modifier.height(20.dp))
         }
     }
 }
 
 @Composable
-private fun FeatureHighlightPill(
-    icon: ImageVector,
-    label: String
+private fun SlideWelcomeOverview() {
+    val c = RewindTheme.colors
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(248.dp)
+                .then(
+                    if (!c.isDark) {
+                        Modifier.shadow(12.dp, RoundedCornerShape(28.dp), ambientColor = c.accentTeal.copy(alpha = 0.22f))
+                    } else Modifier
+                )
+                .clip(RoundedCornerShape(28.dp))
+                .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(28.dp))
+        ) {
+            Image(
+                painter = painterResource(id = R.drawable.img_onboarding_hero_1797970725812),
+                contentDescription = "REWIND focus illustration",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(Color(0x550B0C0E), Color(0x220B0C0E), Color(0xE00B0C0E))
+                        )
+                    )
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.BottomStart)
+                    .padding(20.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.16f))
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = "SCREEN TIME ACCOUNTABILITY",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, letterSpacing = 0.8.sp, fontWeight = FontWeight.Bold),
+                        color = Color.White
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = "Own your time,\nwithout guesswork.",
+                    style = MaterialTheme.typography.headlineLarge.copy(
+                        fontSize = 28.sp,
+                        lineHeight = 32.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    ),
+                    color = Color.White
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "Separate intentional Productive hours from endless scrolling and keep every day archived safely on your phone.",
+                    style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
+                    color = Color.White.copy(alpha = 0.84f)
+                )
+            }
+        }
+
+        OneUiCard {
+            Text("HOW REWIND SCORES YOUR DAY", style = MaterialTheme.typography.labelMedium, color = c.textSecondary)
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                CategoryPreviewChip("Productive", "Study · Work", c.productive, c.productiveBg, Modifier.weight(1f))
+                CategoryPreviewChip("Normal", "Utility · Chat", c.neutral, c.neutralBg, Modifier.weight(1f))
+                CategoryPreviewChip("Wasted", "Feeds · Reels", c.wasted, c.wastedBg, Modifier.weight(1f))
+            }
+            Spacer(Modifier.height(12.dp))
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(9.dp)
+                    .clip(CircleShape)
+            ) {
+                val gap = 4.dp.toPx()
+                val w1 = size.width * 0.44f
+                val w2 = size.width * 0.24f
+                val w3 = (size.width - w1 - w2 - gap * 2).coerceAtLeast(0f)
+                drawRoundRect(c.productive, Offset.Zero, Size(w1, size.height), CornerRadius(size.height / 2f))
+                drawRoundRect(c.neutral, Offset(w1 + gap, 0f), Size(w2, size.height), CornerRadius(size.height / 2f))
+                drawRoundRect(c.wasted, Offset(w1 + w2 + gap * 2, 0f), Size(w3, size.height), CornerRadius(size.height / 2f))
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "Tap any app anytime to reclassify it or pin a daily limit.",
+                style = MaterialTheme.typography.labelSmall,
+                color = c.textSecondary
+            )
+        }
+    }
+}
+
+@Composable
+private fun SlidePopTimerShowcase() {
+    val c = RewindTheme.colors
+    var demoStage by remember { mutableIntStateOf(0) }
+    val stages = remember {
+        listOf(
+            Triple("Focused", "04:12", "Inside daily goal · silent green pulse"),
+            Triple("Approaching", "18:45", "80%+ of limit reached · amber dot shift"),
+            Triple("Over Limit", "31:20", "Limit crossed · silent crimson indicator")
+        )
+    }
+    val dotColor by animateColorAsState(
+        targetValue = when (demoStage) {
+            0 -> CapsuleGreen
+            1 -> CapsuleYellow
+            else -> CapsuleRed
+        },
+        animationSpec = tween(220),
+        label = "demoPillDot"
+    )
+    val pillScale by animateFloatAsState(
+        targetValue = if (demoStage == 2) 1.07f else 1f,
+        animationSpec = spring(dampingRatio = 0.56f, stiffness = 400f),
+        label = "demoPillScale"
+    )
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        OneUiCard {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(Icons.Rounded.Timer, contentDescription = null, tint = c.accentTeal, modifier = Modifier.size(19.dp))
+                Text("LIVE POP TIMER PILL", style = MaterialTheme.typography.labelMedium, color = c.accentTeal)
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "Gentle awareness,\nright where you scroll.",
+                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
+                color = c.textPrimary
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "A lightweight floating pill appears only inside pinned apps. No annoying popups—just a silent color-shifting dot.",
+                style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
+                color = c.textSecondary
+            )
+
+            Spacer(Modifier.height(16.dp))
+
+            // Interactive Pill Demo Stage
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(c.surfaceMuted)
+                    .border(1.dp, c.border, RoundedCornerShape(22.dp))
+                    .bouncyClickable(pressedScale = 0.975f) { demoStage = (demoStage + 1) % 3 }
+                    .padding(vertical = 24.dp, horizontal = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                val stage = stages[demoStage]
+                Box(
+                    modifier = Modifier
+                        .graphicsLayer {
+                            scaleX = pillScale
+                            scaleY = pillScale
+                        }
+                        .clip(CircleShape)
+                        .background(if (c.isAmoled) Color.Black else MaterialTheme.colorScheme.surface)
+                        .border(1.dp, c.borderStrong, CircleShape)
+                        .padding(horizontal = 16.dp, vertical = 9.dp)
+                ) {
+                    AnimatedContent(
+                        targetState = stage.second,
+                        transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
+                        label = "demoTimeAnim"
+                    ) { timeStr ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(9.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(9.dp)
+                                    .clip(CircleShape)
+                                    .background(dotColor)
+                            )
+                            Text(
+                                text = timeStr,
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = c.textPrimary
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = stage.third,
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = c.textSecondary
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "Tap preview to cycle states",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    color = c.accentTeal
+                )
+            }
+
+            Spacer(Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                stages.forEachIndexed { idx, (label, _, _) ->
+                    val active = idx == demoStage
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .minimumInteractiveComponentSize()
+                            .clip(CircleShape)
+                            .background(if (active) c.accentSoft else c.surfaceMuted)
+                            .border(1.dp, if (active) c.accentTeal else c.border, CircleShape)
+                            .bouncyClickable(pressedScale = 0.94f) { demoStage = idx }
+                            .padding(vertical = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = if (active) c.accentTeal else c.textSecondary,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SlideTrendsAndWrappedShowcase() {
+    val c = RewindTheme.colors
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        OneUiCard {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(Icons.Rounded.AutoGraph, contentDescription = null, tint = c.accentTeal, modifier = Modifier.size(19.dp))
+                Text("TRENDS & REWIND WRAPPED", style = MaterialTheme.typography.labelMedium, color = c.accentTeal)
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "Spot your leaks.\nCelebrate wins.",
+                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
+                color = c.textPrimary
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "Compare wasted hours week-over-week, inspect 12-month curves, and unlock monthly & annual Wrapped stories after 30 days.",
+                style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
+                color = c.textSecondary
+            )
+
+            Spacer(Modifier.height(14.dp))
+
+            // Week-over-week & Sparkline teaser card
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(Color(0xFF14161B))
+                    .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(20.dp))
+                    .padding(14.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "WEEKLY WASTED TREND",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, letterSpacing = 0.7.sp),
+                        color = Color.White.copy(alpha = 0.65f)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(Color(0x283CC2B2))
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            text = "↓ 18% vs last wk",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                            color = Color(0xFF3CC2B2)
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Canvas(modifier = Modifier.fillMaxWidth().height(54.dp)) {
+                    val pts = listOf(0.82f, 0.74f, 0.78f, 0.56f, 0.44f, 0.36f, 0.28f)
+                    val path = Path()
+                    val step = size.width / (pts.size - 1)
+                    pts.forEachIndexed { i, v ->
+                        val x = i * step
+                        val y = size.height * (1f - v)
+                        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                    }
+                    drawPath(
+                        path = path,
+                        color = Color(0xFF22C58B),
+                        style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                    )
+                    val lastX = (pts.size - 1) * step
+                    val lastY = size.height * (1f - pts.last())
+                    drawCircle(Color(0xFF22C58B), 4.5.dp.toPx(), Offset(lastX, lastY))
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            // Wrapped Duo Mini Posters
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(Brush.linearGradient(listOf(WrappedForest, WrappedEmerald, WrappedSpotifyGreen)))
+                        .padding(12.dp)
+                ) {
+                    Column {
+                        Text("MONTHLY", style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.ExtraBold), color = Color.White.copy(alpha = 0.85f))
+                        Text("Wrapped\nStory", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold, lineHeight = 17.sp), color = Color.White)
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(Brush.linearGradient(listOf(WrappedPurple, WrappedMagenta, WrappedOrange)))
+                        .padding(12.dp)
+                ) {
+                    Column {
+                        Text("ANNUAL", style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.ExtraBold), color = Color.White.copy(alpha = 0.85f))
+                        Text("Year in\nReview", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold, lineHeight = 17.sp), color = Color.White)
+                    }
+                }
+            }
+        }
+
+        OneUiCard(padding = 14.dp) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(Icons.Rounded.Lock, contentDescription = null, tint = c.accentTeal, modifier = Modifier.size(18.dp))
+                Text(
+                    text = "100% On-Device Privacy · JSON & CSV export anytime",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = c.textPrimary
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SlideQuickSetup(
+    permissions: PermissionStatusSnapshot,
+    readyCount: Int,
+    onRequestUsage: () -> Unit,
+    onRequestOverlay: () -> Unit,
+    onRequestNotifications: () -> Unit,
+    onContinueLive: () -> Unit,
+    onExploreDemo: () -> Unit
 ) {
     val c = RewindTheme.colors
-    Row(
+    Column(
         modifier = Modifier
-            .clip(CircleShape)
-            .background(c.surfaceGlass)
-            .border(1.dp, c.border, CircleShape)
-            .padding(horizontal = 12.dp, vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = c.accentTeal,
-            modifier = Modifier.size(15.dp)
-        )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-            color = c.textPrimary
-        )
+        OneUiCard(padding = 16.dp) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Shield,
+                        contentDescription = null,
+                        tint = c.accentTeal,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "QUICK SETUP",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = c.accentTeal
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(
+                            if (permissions.usageAccessGranted) c.productiveBg
+                            else c.accentTeal.copy(alpha = 0.14f)
+                        )
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = if (permissions.usageAccessGranted) "Ready · $readyCount/3" else "$readyCount of 3 granted",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = if (permissions.usageAccessGranted) c.productive else c.accentTeal
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "Grant Usage Access to match your phone's real screen time, or explore 380 days of Demo Data first.",
+                style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
+                color = c.textSecondary
+            )
+
+            Spacer(Modifier.height(14.dp))
+
+            PermissionActionRow(
+                icon = Icons.Rounded.QueryStats,
+                title = "Usage Access",
+                subtitle = "Required for live screen time, unlocks & continuous app history.",
+                requiredBadge = "Required",
+                granted = permissions.usageAccessGranted,
+                onClick = onRequestUsage
+            )
+            Spacer(Modifier.height(10.dp))
+            PermissionActionRow(
+                icon = Icons.Rounded.PictureInPictureAlt,
+                title = "Display Over Other Apps",
+                subtitle = "Powers the Pop Timer Pill inside enabled apps.",
+                requiredBadge = null,
+                granted = permissions.overlayGranted,
+                onClick = onRequestOverlay
+            )
+            Spacer(Modifier.height(10.dp))
+            PermissionActionRow(
+                icon = Icons.Rounded.Notifications,
+                title = "Notifications",
+                subtitle = "Keeps the Pop Timer Pill watcher active reliably.",
+                requiredBadge = null,
+                granted = permissions.notificationsGranted,
+                onClick = onRequestNotifications
+            )
+        }
+
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Button(
+                onClick = onContinueLive,
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(containerColor = c.accentTeal),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 54.dp)
+                    .testTag("onboarding_continue_live_button")
+            ) {
+                Text(
+                    text = if (permissions.usageAccessGranted) "Start Live Tracking" else "Continue to REWIND",
+                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp, fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onPrimary
+                )
+            }
+            OutlinedButton(
+                onClick = onExploreDemo,
+                shape = CircleShape,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 50.dp)
+                    .testTag("onboarding_demo_button")
+            ) {
+                Text(
+                    text = "Explore 380-Day Demo Data",
+                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp),
+                    color = c.textPrimary
+                )
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+    }
+}
+
+@Composable
+private fun CategoryPreviewChip(
+    title: String,
+    subtitle: String,
+    accent: Color,
+    bg: Color,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(bg)
+            .border(1.dp, accent.copy(alpha = 0.25f), RoundedCornerShape(16.dp))
+            .padding(horizontal = 10.dp, vertical = 9.dp)
+    ) {
+        Text(title, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold), color = accent, maxLines = 1)
+        Text(subtitle, style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp), color = RewindTheme.colors.textSecondary, maxLines = 1)
     }
 }
 
@@ -436,7 +924,7 @@ private fun PermissionActionRow(
             .clip(RoundedCornerShape(18.dp))
             .background(rowBg)
             .border(1.dp, rowBorder, RoundedCornerShape(18.dp))
-            .clickable(enabled = !granted, onClick = onClick)
+            .bouncyClickable(enabled = !granted, pressedScale = 0.975f, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)

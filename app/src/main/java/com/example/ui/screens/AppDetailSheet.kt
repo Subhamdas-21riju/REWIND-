@@ -1,9 +1,19 @@
 package com.example.ui.screens
 
 import android.graphics.Bitmap
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,6 +43,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -46,6 +60,7 @@ import com.example.data.model.AppMeta
 import com.example.domain.DurationFormatter
 import com.example.ui.components.AppBadgeIcon
 import com.example.ui.components.PinchZoomHistoryChart
+import com.example.ui.components.bouncyClickable
 import com.example.ui.theme.RewindTheme
 import kotlin.math.roundToInt
 
@@ -161,42 +176,71 @@ fun AppDetailSheet(
 
             Spacer(Modifier.height(20.dp))
 
-            // 3-way Classification selector
+            // 3-way Classification selector with gliding spring pill + category color morph
             Text("CLASSIFICATION", style = MaterialTheme.typography.labelMedium, color = c.textSecondary)
             Spacer(Modifier.height(8.dp))
+            val selectedCatIdx = AppCategory.entries.indexOf(app.category).coerceAtLeast(0)
+            val glideCatIndex = animateFloatAsState(
+                targetValue = selectedCatIdx.toFloat(),
+                animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
+                label = "catGlideIdx"
+            )
+            val targetPillColor = when (app.category) {
+                AppCategory.PRODUCTIVE -> c.productive
+                AppCategory.NEUTRAL -> c.neutral
+                AppCategory.WASTED -> c.wasted
+            }
+            val pillColor by animateColorAsState(
+                targetValue = targetPillColor,
+                animationSpec = tween(220),
+                label = "catPillColor"
+            )
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(CircleShape)
                     .background(c.surfaceMuted)
                     .border(1.dp, c.border, CircleShape)
-                    .padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    .padding(4.dp)
+                    .drawBehind {
+                        val slotW = size.width / AppCategory.entries.size.toFloat()
+                        val x = slotW * glideCatIndex.value
+                        val r = size.height * 0.5f
+                        drawRoundRect(
+                            color = pillColor,
+                            topLeft = Offset(x, 0f),
+                            size = Size(slotW, size.height),
+                            cornerRadius = CornerRadius(r, r)
+                        )
+                    }
             ) {
                 AppCategory.entries.forEach { cat ->
                     val selected = app.category == cat
-                    val activeColor = when (cat) {
-                        AppCategory.PRODUCTIVE -> c.productive
-                        AppCategory.NEUTRAL -> c.neutral
-                        AppCategory.WASTED -> c.wasted
-                    }
+                    val textColor by animateColorAsState(
+                        targetValue = if (selected) Color.White else c.textSecondary,
+                        animationSpec = tween(160),
+                        label = "catTextTint"
+                    )
                     Box(
                         modifier = Modifier
                             .weight(1f)
                             .clip(CircleShape)
-                            .background(if (selected) activeColor else Color.Transparent)
                             .testTag("detail_classify_${cat.name.lowercase()}")
-                            .clickable {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onChangeCategory(cat)
-                            }
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onChangeCategory(cat)
+                                }
+                            )
                             .padding(vertical = 10.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = cat.label,
                             style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
-                            color = if (selected) Color.White else c.textSecondary
+                            color = textColor
                         )
                     }
                 }
@@ -211,11 +255,17 @@ fun AppDetailSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text("DAILY LIMIT", style = MaterialTheme.typography.labelMedium, color = c.textSecondary)
-                Text(
-                    text = if (sliderValue.roundToInt() <= 0) "No limit" else DurationFormatter.formatMinutes(sliderValue.roundToInt()),
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"),
-                    color = c.textPrimary
-                )
+                AnimatedContent(
+                    targetState = if (sliderValue.roundToInt() <= 0) "No limit" else DurationFormatter.formatMinutes(sliderValue.roundToInt()),
+                    transitionSpec = { fadeIn(tween(120)) togetherWith fadeOut(tween(80)) },
+                    label = "dailyLimitReadout"
+                ) { limitTxt ->
+                    Text(
+                        text = limitTxt,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"),
+                        color = c.textPrimary
+                    )
+                }
             }
             Slider(
                 value = sliderValue,
@@ -237,6 +287,7 @@ fun AppDetailSheet(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(18.dp))
                     .background(c.surfaceMuted)
+                    .bouncyClickable(pressedScale = 0.965f) { onTogglePin(!app.isPinnedToCapsule) }
                     .padding(horizontal = 14.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically

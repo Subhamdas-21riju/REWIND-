@@ -202,9 +202,11 @@ class FloatingCapsuleService : Service() {
         }
     }
 
+    private fun isAmoledTheme(): Boolean = currentPrefs.themePreference == ThemePreference.AMOLED
+
     private fun isDarkTheme(): Boolean {
         return when (currentPrefs.themePreference) {
-            ThemePreference.DARK -> true
+            ThemePreference.DARK, ThemePreference.AMOLED -> true
             ThemePreference.LIGHT -> false
             ThemePreference.SYSTEM -> {
                 val mode = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
@@ -408,17 +410,22 @@ class FloatingCapsuleService : Service() {
     private fun applyVisualPreferences(forceCorner: Boolean) {
         val container = rootView ?: return
         val dark = isDarkTheme()
+        val amoled = isAmoledTheme()
         val alphaInt = (currentPrefs.capsuleOpacity.coerceIn(0.5f, 1f) * 255).toInt()
         val targetScale = currentPrefs.capsuleScale.coerceIn(0.85f, 1.2f)
         val cornerChanged = forceCorner || lastAppliedCorner != currentPrefs.capsuleCorner
-        val sig = "$dark:$alphaInt:$targetScale:${currentPrefs.capsuleCorner}"
+        val sig = "$dark:$amoled:$alphaInt:$targetScale:${currentPrefs.capsuleCorner}"
         if (sig == lastVisualSignature && !cornerChanged) return
         lastVisualSignature = sig
 
-        container.background = createPillBackground(dark = dark, alpha = alphaInt)
+        container.background = createPillBackground(dark = dark, amoled = amoled, alpha = alphaInt)
         container.setPadding(dp(12), dp(6), dp(12), dp(6))
 
-        val primaryTextColor = if (dark) Color.parseColor("#F3F4F6") else Color.parseColor("#0D1726")
+        val primaryTextColor = when {
+            amoled -> Color.parseColor("#FFFFFF")
+            dark -> Color.parseColor("#F4F4F5")
+            else -> Color.parseColor("#0D1726")
+        }
         timerView?.setTextColor(primaryTextColor)
 
         if (isPillVisible) {
@@ -573,10 +580,12 @@ class FloatingCapsuleService : Service() {
 
     private fun refreshDisplay() {
         val active = activeApp ?: return
-        val roomBaseSec = (usageByPackage[active.packageName] ?: 0) * 60L
-        val liveBaseSec = liveSyncedTodaySeconds[active.packageName] ?: 0L
-        val baseSec = maxOf(roomBaseSec, liveBaseSec)
         val extraSec = elapsedExtraSeconds[active.packageName] ?: 0L
+        val baseSec = if (!currentPrefs.demoModeEnabled && liveSyncedTodaySeconds.containsKey(active.packageName)) {
+            liveSyncedTodaySeconds[active.packageName] ?: 0L
+        } else {
+            (usageByPackage[active.packageName] ?: 0) * 60L
+        }
         val totalSeconds = baseSec + extraSec
         val totalMin = totalSeconds / 60f
 
@@ -597,11 +606,11 @@ class FloatingCapsuleService : Service() {
 
         val (health, _) = UsageAggregator.capsuleHealth(totalMin, active.dailyLimitMinutes)
         val dotColor = when (health) {
-            CapsuleHealth.TRACKING -> Color.parseColor("#1D6FD8")
-            CapsuleHealth.SAFE -> Color.parseColor("#2A9D8F")
-            CapsuleHealth.APPROACHING -> Color.parseColor("#D4943A")
-            CapsuleHealth.NEAR_LIMIT -> Color.parseColor("#DE7D5B")
-            CapsuleHealth.EXCEEDED -> Color.parseColor("#E06D6A")
+            CapsuleHealth.TRACKING -> Color.parseColor("#2563EB")
+            CapsuleHealth.SAFE -> Color.parseColor(if (isDarkTheme()) "#22C58B" else "#0D9468")
+            CapsuleHealth.APPROACHING -> Color.parseColor("#D97706")
+            CapsuleHealth.NEAR_LIMIT -> Color.parseColor("#EA580C")
+            CapsuleHealth.EXCEEDED -> Color.parseColor(if (isDarkTheme()) "#F44369" else "#E11D48")
         }
         if (dotColor != lastDotColor) {
             lastDotColor = dotColor
@@ -609,16 +618,16 @@ class FloatingCapsuleService : Service() {
         }
     }
 
-    private fun createPillBackground(dark: Boolean, alpha: Int): GradientDrawable {
-        val bgColor = if (dark) {
-            Color.argb(alpha, 22, 24, 29)
-        } else {
-            Color.argb(alpha, 245, 249, 255)
+    private fun createPillBackground(dark: Boolean, amoled: Boolean = false, alpha: Int): GradientDrawable {
+        val bgColor = when {
+            amoled -> Color.argb(alpha, 0, 0, 0)
+            dark -> Color.argb(alpha, 21, 23, 27)
+            else -> Color.argb(alpha, 245, 249, 255)
         }
-        val borderColor = if (dark) {
-            Color.argb(44, 255, 255, 255)
-        } else {
-            Color.argb(46, 0, 110, 230)
+        val borderColor = when {
+            amoled -> Color.argb(56, 255, 255, 255)
+            dark -> Color.argb(44, 255, 255, 255)
+            else -> Color.argb(46, 0, 102, 224)
         }
         return GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE

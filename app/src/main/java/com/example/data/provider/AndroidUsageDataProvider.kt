@@ -67,17 +67,19 @@ class AndroidUsageDataProvider(
 
         val pm = context.packageManager
         val launchableMap = loadLaunchableApps(pm)
-        // Merge saved known apps + currently installed apps so deleted/reinstalled apps never lose residual events
-        val trackedAppNames = LinkedHashMap<String, String>(knownApps.size + launchableMap.size).apply {
+        val launcherPackages = loadLauncherPackages(pm)
+        val selfPkg = context.packageName
+
+        val trackedAppNames = LinkedHashMap<String, String>(knownApps.size + launchableMap.size + 4).apply {
             putAll(knownApps)
             putAll(launchableMap)
+            if (!containsKey(selfPkg)) put(selfPkg, "REWIND")
         }
-        val selfPkg = context.packageName
 
         val dailyUsage = mutableListOf<DailyAppUsage>()
         val dailySummaries = mutableListOf<DailySummary>()
         val hourlyBuckets = mutableListOf<HourlyBucket>()
-        val seenPackages = mutableSetOf<String>()
+        val resolvedLabels = HashMap<String, String>(trackedAppNames)
 
         val effectiveDays = daysBack.coerceIn(1, 30)
         val now = System.currentTimeMillis()
@@ -88,64 +90,87 @@ class AndroidUsageDataProvider(
             val end = if (daysAgo == 0) now else DateUtil.endOfDayMillis(dateKey)
             if (start >= end) continue
 
+            // Look back 4h before midnight so sessions already open at 00:00 are captured accurately
+            val queryStart = start - 4 * 3_600_000L
+
             val appMillis = mutableMapOf<String, Long>()
             val appOpens = mutableMapOf<String, Int>()
             val hourMillis = Array(24) { mutableMapOf<String, Long>() }
-            var unlocks = 0
+            var keyguardHiddens = 0
+            var screenWakeups = 0
+            var eventCount = 0
 
             val activeClasses = mutableMapOf<String, MutableSet<String>>()
             val pkgStartMs = mutableMapOf<String, Long>()
             val lastPausedMs = mutableMapOf<String, Long>()
-            var lastScreenInteractive = true
 
-            val events = runCatching { usm.queryEvents(start, end) }.getOrNull()
+            fun isTrackedApp(pkg: String): Boolean {
+                if (pkg in launcherPackages || isTransientSystemOverlay(pkg)) return false
+                if (resolvedLabels.containsKey(pkg)) return true
+                val label = resolvePackageLabel(pm, pkg) ?: return false
+                resolvedLabels[pkg] = label
+                return true
+            }
+
+            fun flushPkg(pkg: String, closeTs: Long) {
+                val openedAt = pkgStartMs.remove(pkg) ?: return
+                activeClasses.remove(pkg)
+                if (!isTrackedApp(pkg)) return
+                val clampedStart = maxOf(start, openedAt)
+                val clampedEnd = minOf(end, closeTs)
+                if (clampedEnd > clampedStart) {
+                    accumulateDuration(pkg, clampedStart, clampedEnd, appMillis, hourMillis)
+                }
+                if (closeTs >= start) lastPausedMs[pkg] = closeTs
+            }
+
+            fun flushAll(closeTs: Long) {
+                pkgStartMs.keys.toList().forEach { openPkg ->
+                    flushPkg(openPkg, closeTs)
+                }
+                pkgStartMs.clear()
+                activeClasses.clear()
+            }
+
+            val events = runCatching { usm.queryEvents(queryStart, end) }.getOrNull()
             if (events != null) {
                 val event = UsageEvents.Event()
                 while (events.hasNextEvent()) {
                     events.getNextEvent(event)
+                    eventCount++
                     val pkg = event.packageName ?: continue
                     val ts = event.timeStamp
 
                     when (event.eventType) {
                         UsageEvents.Event.KEYGUARD_HIDDEN -> {
-                            unlocks++
+                            if (ts >= start) keyguardHiddens++
                         }
                         UsageEvents.Event.SCREEN_INTERACTIVE -> {
-                            lastScreenInteractive = true
+                            if (ts >= start) screenWakeups++
                         }
                         UsageEvents.Event.SCREEN_NON_INTERACTIVE,
+                        UsageEvents.Event.KEYGUARD_SHOWN,
                         UsageEvents.Event.DEVICE_SHUTDOWN -> {
-                            lastScreenInteractive = (event.eventType != UsageEvents.Event.SCREEN_NON_INTERACTIVE)
-                            pkgStartMs.entries.forEach { (openPkg, openedAt) ->
-                                if (openPkg != selfPkg && trackedAppNames.containsKey(openPkg)) {
-                                    accumulateDuration(openPkg, openedAt, ts, appMillis, hourMillis)
-                                }
-                            }
-                            pkgStartMs.clear()
-                            activeClasses.clear()
+                            flushAll(ts)
                         }
                         @Suppress("DEPRECATION")
                         UsageEvents.Event.ACTIVITY_RESUMED,
                         UsageEvents.Event.MOVE_TO_FOREGROUND -> {
                             if (!isTransientSystemOverlay(pkg)) {
-                                // Flush any other package still left open before switching foreground
-                                val toFlush = pkgStartMs.keys.filter { it != pkg }
-                                toFlush.forEach { other ->
-                                    val openedAt = pkgStartMs.remove(other)
-                                    activeClasses.remove(other)
-                                    if (openedAt != null && other != selfPkg && trackedAppNames.containsKey(other)) {
-                                        accumulateDuration(other, openedAt, ts, appMillis, hourMillis)
-                                        lastPausedMs[other] = ts
-                                    }
+                                // Flush any other foreground app before starting this app
+                                pkgStartMs.keys.filter { it != pkg }.forEach { other ->
+                                    flushPkg(other, ts)
                                 }
-                                if (pkg != selfPkg && trackedAppNames.containsKey(pkg) && lastScreenInteractive) {
+                                if (pkg !in launcherPackages && isTrackedApp(pkg)) {
                                     val classKey = event.className ?: ""
                                     activeClasses.getOrPut(pkg) { mutableSetOf() }.add(classKey)
                                     if (pkgStartMs[pkg] == null) {
                                         pkgStartMs[pkg] = ts
-                                        val prevPause = lastPausedMs[pkg] ?: 0L
-                                        if (ts - prevPause > 2_000L) {
-                                            appOpens[pkg] = (appOpens[pkg] ?: 0) + 1
+                                        if (ts >= start) {
+                                            val prevPause = lastPausedMs[pkg] ?: 0L
+                                            if (ts - prevPause > 2_000L) {
+                                                appOpens[pkg] = (appOpens[pkg] ?: 0) + 1
+                                            }
                                         }
                                     }
                                 }
@@ -160,33 +185,24 @@ class AndroidUsageDataProvider(
                             if (classes != null) {
                                 classes.remove(classKey)
                                 if (classes.isEmpty()) {
-                                    activeClasses.remove(pkg)
-                                    val openedAt = pkgStartMs.remove(pkg)
-                                    if (openedAt != null && pkg != selfPkg && trackedAppNames.containsKey(pkg)) {
-                                        accumulateDuration(pkg, openedAt, ts, appMillis, hourMillis)
-                                    }
-                                    lastPausedMs[pkg] = ts
+                                    flushPkg(pkg, ts)
                                 }
                             }
                         }
                     }
                 }
-                // Flush still-open activities up to window end
-                pkgStartMs.entries.forEach { (openPkg, openedAt) ->
-                    if (openPkg != selfPkg && trackedAppNames.containsKey(openPkg)) {
-                        accumulateDuration(openPkg, openedAt, end, appMillis, hourMillis)
-                    }
-                }
+                // Flush still-open foreground app up to window end
+                flushAll(end)
             }
 
-            // Fallback to aggregated queryUsageStats if queryEvents returned sparse data (older days)
-            if (appMillis.isEmpty()) {
+            // Fallback to aggregated queryUsageStats only if UsageEvents were pruned by OS (older days)
+            if (appMillis.isEmpty() && eventCount == 0) {
                 val stats = runCatching {
                     usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, start, end)
                 }.getOrNull().orEmpty()
                 stats.forEach { stat ->
                     val pkg = stat.packageName ?: return@forEach
-                    if (pkg != selfPkg && trackedAppNames.containsKey(pkg) && stat.totalTimeInForeground > 0L) {
+                    if (isTrackedApp(pkg) && stat.totalTimeInForeground > 0L) {
                         appMillis[pkg] = maxOf(appMillis[pkg] ?: 0L, stat.totalTimeInForeground)
                         if (appOpens[pkg] == null) appOpens[pkg] = 1
                     }
@@ -194,9 +210,9 @@ class AndroidUsageDataProvider(
             }
 
             appMillis.forEach { (pkg, ms) ->
-                val minutes = (ms / 60_000L).toInt()
+                // Round to nearest minute cleanly once usage >= 20s so totals match Android Digital Wellbeing
+                val minutes = if (ms < 20_000L) 0 else ((ms + 30_000L) / 60_000L).toInt()
                 if (minutes > 0) {
-                    seenPackages.add(pkg)
                     dailyUsage.add(
                         DailyAppUsage(
                             dateKey = dateKey,
@@ -208,12 +224,14 @@ class AndroidUsageDataProvider(
                 }
             }
 
+            val unlocks = if (keyguardHiddens > 0) keyguardHiddens else screenWakeups
             dailySummaries.add(DailySummary(dateKey = dateKey, unlocks = unlocks, source = sourceId))
 
             if (daysAgo == 0) {
                 for (h in 0..23) {
                     val map = hourMillis[h]
-                    val totalHrMin = (map.values.sum() / 60_000L).toInt()
+                    val sumMs = map.values.sum()
+                    val totalHrMin = if (sumMs < 20_000L) 0 else ((sumMs + 30_000L) / 60_000L).toInt()
                     val topPkg = map.maxByOrNull { it.value }?.key ?: ""
                     hourlyBuckets.add(
                         HourlyBucket(
@@ -227,19 +245,20 @@ class AndroidUsageDataProvider(
             }
         }
 
-        // Build metadata for all tracked & installed launchable apps
-        val apps = trackedAppNames.entries.map { (pkg, label) ->
-            val defaultCategory = inferCategory(pkg)
-            val defaultLimit = if (defaultCategory == AppCategory.WASTED) 45 else 0
-            AppMeta(
-                packageName = pkg,
-                appName = label,
-                category = defaultCategory,
-                dailyLimitMinutes = defaultLimit,
-                isPinnedToCapsule = false,
-                colorHex = colorForPackage(pkg)
-            )
-        }
+        val apps = resolvedLabels.entries
+            .filter { (pkg, _) -> pkg !in launcherPackages && !isTransientSystemOverlay(pkg) }
+            .map { (pkg, label) ->
+                val defaultCategory = if (pkg == selfPkg) AppCategory.PRODUCTIVE else inferCategory(pkg)
+                val defaultLimit = if (defaultCategory == AppCategory.WASTED) 45 else 0
+                AppMeta(
+                    packageName = pkg,
+                    appName = label,
+                    category = defaultCategory,
+                    dailyLimitMinutes = defaultLimit,
+                    isPinnedToCapsule = false,
+                    colorHex = colorForPackage(pkg)
+                )
+            }
 
         UsageSnapshotPayload(
             source = sourceId,
@@ -261,6 +280,29 @@ class AndroidUsageDataProvider(
             lower.contains("honeyboard") ||
             lower.contains("gboard") ||
             lower.contains("swiftkey")
+    }
+
+    private fun loadLauncherPackages(pm: PackageManager): Set<String> {
+        val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        val infos = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.queryIntentActivities(homeIntent, PackageManager.ResolveInfoFlags.of(0))
+        } else {
+            @Suppress("DEPRECATION")
+            pm.queryIntentActivities(homeIntent, 0)
+        }
+        return infos.mapNotNull { it.activityInfo?.packageName }.toSet()
+    }
+
+    private fun resolvePackageLabel(pm: PackageManager, pkg: String): String? {
+        return runCatching {
+            val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getApplicationInfo(pkg, PackageManager.ApplicationInfoFlags.of(0))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getApplicationInfo(pkg, 0)
+            }
+            pm.getApplicationLabel(info)?.toString()?.takeIf { it.isNotBlank() } ?: pkg
+        }.getOrNull()
     }
 
     override fun getForegroundPackage(): String? {
@@ -314,7 +356,6 @@ class AndroidUsageDataProvider(
         if (sawStateEvent) {
             lastKnownForegroundPkg = latestPkg
         } else if (isColdStart && lastKnownForegroundPkg == null) {
-            // Fallback on service cold start if no events fell inside the last 30 min
             val stats = runCatching {
                 usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, now - 7_200_000L, now)
             }.getOrNull()
@@ -331,7 +372,7 @@ class AndroidUsageDataProvider(
         return lastKnownForegroundPkg
     }
 
-    /** Exact live seconds used today for [packageName] directly from UsageStatsManager. */
+    /** Exact live seconds used today for [packageName] directly from UsageStatsManager (matches fetchHistory). */
     fun getTodayPackageSeconds(packageName: String): Long {
         if (!PermissionHelper.hasUsageStatsPermission(context)) return 0L
         val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager ?: return 0L
@@ -340,40 +381,42 @@ class AndroidUsageDataProvider(
         val now = System.currentTimeMillis()
         if (start >= now) return 0L
 
-        val events = runCatching { usm.queryEvents(start, now) }.getOrNull() ?: return 0L
+        val queryStart = start - 4 * 3_600_000L
+        val events = runCatching { usm.queryEvents(queryStart, now) }.getOrNull() ?: return 0L
         val ev = UsageEvents.Event()
         val activeClasses = mutableSetOf<String>()
         var openStartMs: Long? = null
         var totalMs = 0L
-        var screenOn = true
+
+        fun closeOpen(ts: Long) {
+            val s = openStartMs ?: return
+            val clampedStart = maxOf(start, s)
+            val clampedEnd = minOf(now, ts)
+            if (clampedEnd > clampedStart) {
+                totalMs += (clampedEnd - clampedStart).coerceAtMost(8 * 3_600_000L)
+            }
+            openStartMs = null
+            activeClasses.clear()
+        }
 
         while (events.hasNextEvent()) {
             events.getNextEvent(ev)
             val pkg = ev.packageName ?: continue
             val ts = ev.timeStamp
             when (ev.eventType) {
-                UsageEvents.Event.SCREEN_INTERACTIVE -> screenOn = true
                 UsageEvents.Event.SCREEN_NON_INTERACTIVE,
+                UsageEvents.Event.KEYGUARD_SHOWN,
                 UsageEvents.Event.DEVICE_SHUTDOWN -> {
-                    if (ev.eventType == UsageEvents.Event.SCREEN_NON_INTERACTIVE) screenOn = false
-                    openStartMs?.let { s ->
-                        if (ts > s) totalMs += (ts - s).coerceAtMost(8 * 3_600_000L)
-                    }
-                    openStartMs = null
-                    activeClasses.clear()
+                    closeOpen(ts)
                 }
                 @Suppress("DEPRECATION")
                 UsageEvents.Event.ACTIVITY_RESUMED,
                 UsageEvents.Event.MOVE_TO_FOREGROUND -> {
-                    if (pkg == packageName && screenOn) {
+                    if (pkg == packageName) {
                         activeClasses.add(ev.className ?: "")
                         if (openStartMs == null) openStartMs = ts
-                    } else if (pkg != packageName && !isTransientSystemOverlay(pkg)) {
-                        openStartMs?.let { s ->
-                            if (ts > s) totalMs += (ts - s).coerceAtMost(8 * 3_600_000L)
-                        }
-                        openStartMs = null
-                        activeClasses.clear()
+                    } else if (!isTransientSystemOverlay(pkg)) {
+                        closeOpen(ts)
                     }
                 }
                 @Suppress("DEPRECATION")
@@ -383,18 +426,13 @@ class AndroidUsageDataProvider(
                     if (pkg == packageName) {
                         activeClasses.remove(ev.className ?: "")
                         if (activeClasses.isEmpty()) {
-                            openStartMs?.let { s ->
-                                if (ts > s) totalMs += (ts - s).coerceAtMost(8 * 3_600_000L)
-                            }
-                            openStartMs = null
+                            closeOpen(ts)
                         }
                     }
                 }
             }
         }
-        openStartMs?.let { s ->
-            if (now > s) totalMs += (now - s).coerceAtMost(8 * 3_600_000L)
-        }
+        closeOpen(now)
         return (totalMs / 1_000L).coerceAtLeast(0L)
     }
 

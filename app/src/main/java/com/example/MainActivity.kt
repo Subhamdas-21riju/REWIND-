@@ -6,13 +6,18 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +28,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -31,7 +37,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -118,7 +123,10 @@ class MainActivity : ComponentActivity() {
 
                         val backdropLayer = rememberGraphicsLayer()
                         val backdropOrigin = remember { LayerOriginHolder() }
-                        val saveableStateHolder = rememberSaveableStateHolder()
+                        val homeListState = rememberLazyListState()
+                        val analyticsListState = rememberLazyListState()
+                        val appsListState = rememberLazyListState()
+                        val settingsListState = rememberLazyListState()
 
                         Box(modifier = Modifier.fillMaxSize()) {
                             RewindMeshBackground(
@@ -145,63 +153,75 @@ class MainActivity : ComponentActivity() {
                                     )
                                     Spacer(Modifier.height(8.dp))
 
-                                    Crossfade(
+                                    AnimatedContent(
                                         targetState = state.activeTab,
                                         modifier = Modifier.weight(1f),
-                                        animationSpec = tween(140),
-                                        label = "tabCrossfade"
+                                        transitionSpec = {
+                                            val forward = NavTab.entries.indexOf(targetState) >= NavTab.entries.indexOf(initialState)
+                                            val slideIn = slideInHorizontally(
+                                                animationSpec = tween(220, easing = FastOutSlowInEasing)
+                                            ) { fullWidth -> if (forward) fullWidth / 8 else -fullWidth / 8 }
+                                            val slideOut = slideOutHorizontally(
+                                                animationSpec = tween(150, easing = FastOutSlowInEasing)
+                                            ) { fullWidth -> if (forward) -fullWidth / 10 else fullWidth / 10 }
+                                            (slideIn + fadeIn(tween(190)) + scaleIn(initialScale = 0.975f, animationSpec = tween(220))) togetherWith
+                                                (slideOut + fadeOut(tween(130)))
+                                        },
+                                        label = "tabDirectionalTransition"
                                     ) { tab ->
-                                        saveableStateHolder.SaveableStateProvider(tab.name) {
-                                            when (tab) {
-                                                NavTab.HOME -> HomeScreen(
-                                                    state = state,
-                                                    loadIcon = viewModel::loadAppIcon,
-                                                    getCachedIcon = viewModel::getCachedAppIcon,
-                                                    onOpenAppDetail = viewModel::openAppDetail,
-                                                    onManageApps = { viewModel.selectTab(NavTab.APPS) },
-                                                    onEnableDemo = { viewModel.setDemoMode(true) }
-                                                )
-                                                NavTab.ANALYTICS -> AnalyticsScreen(
-                                                    state = state,
-                                                    loadIcon = viewModel::loadAppIcon,
-                                                    getCachedIcon = viewModel::getCachedAppIcon,
-                                                    onSelectPreset = viewModel::selectAnalyticsPreset,
-                                                    onApplyCustomRange = viewModel::applyCustomDateRange,
-                                                    onToggleWrappedLockPreview = viewModel::toggleWrappedLockPreview,
-                                                    onOpenWrapped = viewModel::openWrapped,
-                                                    onOpenAppDetail = viewModel::openAppDetail
-                                                )
-                                                NavTab.APPS -> AppsScreen(
-                                                    state = state,
-                                                    loadIcon = viewModel::loadAppIcon,
-                                                    getCachedIcon = viewModel::getCachedAppIcon,
-                                                    onOpenAppDetail = viewModel::openAppDetail,
-                                                    onToggleCapsule = viewModel::setCapsuleEnabled,
-                                                    onUpdateAppCategory = viewModel::setAppCategory,
-                                                    onUpdateAppLimit = viewModel::setAppLimit,
-                                                    onToggleAppPin = viewModel::setAppPinned
-                                                )
-                                                NavTab.SETTINGS -> SettingsScreen(
-                                                    state = state,
-                                                    onToggleCapsule = viewModel::setCapsuleEnabled,
-                                                    onCapsuleTimerMode = viewModel::setCapsuleTimerMode,
-                                                    onCapsuleAutoSwitch = viewModel::setCapsuleAutoSwitch,
-                                                    onCapsuleOpacity = viewModel::setCapsuleOpacity,
-                                                    onCapsuleScale = viewModel::setCapsuleScale,
-                                                    onManagePinnedApps = { viewModel.selectTab(NavTab.APPS) },
-                                                    onRoastTone = viewModel::setRoastTone,
-                                                    onTheme = viewModel::setTheme,
-                                                    onDemoMode = viewModel::setDemoMode,
-                                                    onSyncNow = viewModel::triggerSync,
-                                                    onExportJson = viewModel::generateJsonBackup,
-                                                    onExportCsv = viewModel::generateCsvBackup,
-                                                    onImportBackup = viewModel::importBackup,
-                                                    onRefreshPermissions = viewModel::refreshPermissions,
-                                                    onResetDemoData = viewModel::resetDemoData,
-                                                    onClearAllDemoData = viewModel::clearAllDemoData,
-                                                    onToast = viewModel::emitToast
-                                                )
-                                            }
+                                        when (tab) {
+                                            NavTab.HOME -> HomeScreen(
+                                                state = state,
+                                                loadIcon = viewModel::loadAppIcon,
+                                                getCachedIcon = viewModel::getCachedAppIcon,
+                                                onOpenAppDetail = viewModel::openAppDetail,
+                                                onManageApps = { viewModel.selectTab(NavTab.APPS) },
+                                                onEnableDemo = { viewModel.setDemoMode(true) },
+                                                listState = homeListState
+                                            )
+                                            NavTab.ANALYTICS -> AnalyticsScreen(
+                                                state = state,
+                                                loadIcon = viewModel::loadAppIcon,
+                                                getCachedIcon = viewModel::getCachedAppIcon,
+                                                onSelectPreset = viewModel::selectAnalyticsPreset,
+                                                onApplyCustomRange = viewModel::applyCustomDateRange,
+                                                onToggleWrappedLockPreview = viewModel::toggleWrappedLockPreview,
+                                                onOpenWrapped = viewModel::openWrapped,
+                                                onOpenAppDetail = viewModel::openAppDetail,
+                                                listState = analyticsListState
+                                            )
+                                            NavTab.APPS -> AppsScreen(
+                                                state = state,
+                                                loadIcon = viewModel::loadAppIcon,
+                                                getCachedIcon = viewModel::getCachedAppIcon,
+                                                onOpenAppDetail = viewModel::openAppDetail,
+                                                onToggleCapsule = viewModel::setCapsuleEnabled,
+                                                onUpdateAppCategory = viewModel::setAppCategory,
+                                                onUpdateAppLimit = viewModel::setAppLimit,
+                                                onToggleAppPin = viewModel::setAppPinned,
+                                                listState = appsListState
+                                            )
+                                            NavTab.SETTINGS -> SettingsScreen(
+                                                state = state,
+                                                onToggleCapsule = viewModel::setCapsuleEnabled,
+                                                onCapsuleTimerMode = viewModel::setCapsuleTimerMode,
+                                                onCapsuleAutoSwitch = viewModel::setCapsuleAutoSwitch,
+                                                onCapsuleOpacity = viewModel::setCapsuleOpacity,
+                                                onCapsuleScale = viewModel::setCapsuleScale,
+                                                onManagePinnedApps = { viewModel.selectTab(NavTab.APPS) },
+                                                onRoastTone = viewModel::setRoastTone,
+                                                onTheme = viewModel::setTheme,
+                                                onDemoMode = viewModel::setDemoMode,
+                                                onSyncNow = viewModel::triggerSync,
+                                                onExportJson = viewModel::generateJsonBackup,
+                                                onExportCsv = viewModel::generateCsvBackup,
+                                                onImportBackup = viewModel::importBackup,
+                                                onRefreshPermissions = viewModel::refreshPermissions,
+                                                onResetDemoData = viewModel::resetDemoData,
+                                                onClearAllDemoData = viewModel::clearAllDemoData,
+                                                onToast = viewModel::emitToast,
+                                                listState = settingsListState
+                                            )
                                         }
                                     }
                                 }

@@ -31,6 +31,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -86,9 +88,11 @@ import com.example.data.model.ThemePreference
 import com.example.domain.DurationFormatter
 import com.example.domain.RoastEngine
 import com.example.ui.RewindUiState
+import com.example.ui.components.GlidingSegmentedRow
 import com.example.ui.components.OneUiCard
 import com.example.ui.components.RoastBannerCard
 import com.example.ui.components.StaggeredEntrance
+import com.example.ui.components.bouncyClickable
 import com.example.ui.theme.CapsuleGreen
 import com.example.ui.theme.RewindTheme
 import com.example.util.DateUtil
@@ -117,7 +121,8 @@ fun SettingsScreen(
     onResetDemoData: () -> Unit,
     onClearAllDemoData: () -> Unit = {},
     onToast: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    listState: LazyListState = rememberLazyListState()
 ) {
     val c = RewindTheme.colors
     val context = LocalContext.current
@@ -179,6 +184,7 @@ fun SettingsScreen(
     }
 
     LazyColumn(
+        state = listState,
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 106.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -236,7 +242,7 @@ fun SettingsScreen(
                         checked = prefs.capsuleEnabled,
                         onCheckedChange = onToggleCapsule,
                         colors = SwitchDefaults.colors(
-                            checkedThumbColor = Color.White,
+                            checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
                             checkedTrackColor = c.accentTeal
                         ),
                         modifier = Modifier.testTag("settings_capsule_switch")
@@ -348,7 +354,7 @@ fun SettingsScreen(
                         .heightIn(min = 48.dp)
                         .clip(RoundedCornerShape(14.dp))
                         .background(c.surfaceMuted)
-                        .clickable(onClick = onManagePinnedApps)
+                        .bouncyClickable(onClick = onManagePinnedApps)
                         .padding(horizontal = 12.dp, vertical = 10.dp)
                         .testTag("settings_pill_manage_apps"),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -399,13 +405,11 @@ fun SettingsScreen(
                 Spacer(Modifier.height(10.dp))
                 Text("ROAST TONE", style = MaterialTheme.typography.labelMedium, color = c.textSecondary)
                 Spacer(Modifier.height(6.dp))
-                SegmentedThreeRow(
+                GlidingSegmentedRow(
                     items = RoastTone.entries.map { it.label },
                     selectedIndex = RoastTone.entries.indexOf(prefs.roastTone),
-                    onSelect = {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onRoastTone(RoastTone.entries[it])
-                    }
+                    onSelect = { onRoastTone(RoastTone.entries[it]) },
+                    testTags = RoastTone.entries.map { "roast_tone_${it.name.lowercase()}" }
                 )
                 Spacer(Modifier.height(8.dp))
                 OutlinedButton(
@@ -418,13 +422,12 @@ fun SettingsScreen(
                 Spacer(Modifier.height(14.dp))
                 Text("THEME", style = MaterialTheme.typography.labelMedium, color = c.textSecondary)
                 Spacer(Modifier.height(6.dp))
-                SegmentedThreeRow(
+                GlidingSegmentedRow(
                     items = ThemePreference.entries.map { it.label },
                     selectedIndex = ThemePreference.entries.indexOf(prefs.themePreference),
-                    onSelect = {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onTheme(ThemePreference.entries[it])
-                    }
+                    onSelect = { onTheme(ThemePreference.entries[it]) },
+                    fontSizeSp = 11.5f,
+                    testTags = ThemePreference.entries.map { "theme_${it.name.lowercase()}" }
                 )
                 }
             }
@@ -539,7 +542,10 @@ fun SettingsScreen(
                     Switch(
                         checked = prefs.demoModeEnabled,
                         onCheckedChange = onDemoMode,
-                        colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = c.accentTeal),
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                            checkedTrackColor = c.accentTeal
+                        ),
                         modifier = Modifier.testTag("settings_demo_mode_switch")
                     )
                 }
@@ -662,43 +668,6 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun SegmentedThreeRow(
-    items: List<String>,
-    selectedIndex: Int,
-    onSelect: (Int) -> Unit
-) {
-    val c = RewindTheme.colors
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(CircleShape)
-            .background(c.surfaceMuted)
-            .border(1.dp, c.border, CircleShape)
-            .padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        items.forEachIndexed { idx, label ->
-            val sel = idx == selectedIndex
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(CircleShape)
-                    .background(if (sel) MaterialTheme.colorScheme.surface else Color.Transparent)
-                    .clickable { onSelect(idx) }
-                    .padding(vertical = 9.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.5.sp),
-                    color = if (sel) c.textPrimary else c.textSecondary
-                )
-            }
-        }
-    }
-}
-
-@Composable
 private fun PopTimerPillPreview(
     timerMode: PillTimerMode,
     appName: String,
@@ -722,6 +691,8 @@ private fun PopTimerPillPreview(
         PillTimerMode.CURRENT_SESSION -> "Current Session"
         PillTimerMode.TODAYS_TOTAL -> "Today's Total"
     }
+    val pillBg = if (c.isAmoled) Color.Black else MaterialTheme.colorScheme.surface
+    val pillBorder = if (c.isAmoled) Color.White.copy(alpha = 0.22f) else c.borderStrong
 
     Column(
         modifier = Modifier
@@ -743,8 +714,8 @@ private fun PopTimerPillPreview(
                 .scale(animatedScale)
                 .shadow(8.dp, CircleShape, ambientColor = c.textPrimary.copy(alpha = 0.16f))
                 .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surface.copy(alpha = animatedAlpha))
-                .border(1.dp, c.borderStrong, CircleShape)
+                .background(pillBg.copy(alpha = animatedAlpha))
+                .border(1.dp, pillBorder, CircleShape)
                 .padding(horizontal = 12.dp, vertical = 6.dp)
         ) {
             AnimatedContent(
@@ -817,7 +788,7 @@ private fun PillTimerModeOptionCard(
             .clip(RoundedCornerShape(18.dp))
             .background(containerColor)
             .border(width = if (selected) 1.5.dp else 1.dp, color = borderColor, shape = RoundedCornerShape(18.dp))
-            .clickable(onClick = onClick)
+            .bouncyClickable(pressedScale = 0.975f, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -877,7 +848,7 @@ private fun PermissionBadgeRow(
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
             .background(c.surfaceMuted)
-            .clickable(onClick = onOpen)
+            .bouncyClickable(onClick = onOpen)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically

@@ -1,10 +1,15 @@
 package com.example.ui.screens
 
 import android.graphics.Bitmap
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -22,6 +27,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -45,6 +52,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -62,6 +70,7 @@ import com.example.ui.components.OneUiCard
 import com.example.ui.components.RoastBannerCard
 import com.example.ui.components.ScreenTimeDonutChart
 import com.example.ui.components.StaggeredEntrance
+import com.example.ui.components.bouncyClickable
 import com.example.ui.components.rememberAppIcon
 import com.example.ui.theme.RewindTheme
 import com.example.util.DateUtil
@@ -75,7 +84,8 @@ fun HomeScreen(
     onOpenAppDetail: (String) -> Unit,
     onManageApps: () -> Unit,
     onEnableDemo: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    listState: LazyListState = rememberLazyListState()
 ) {
     val c = RewindTheme.colors
     val context = LocalContext.current
@@ -87,7 +97,7 @@ fun HomeScreen(
 
     val animUnlocks by animateIntAsState(
         targetValue = today.unlocks,
-        animationSpec = tween(480),
+        animationSpec = tween(360),
         label = "animUnlocks"
     )
 
@@ -105,6 +115,7 @@ fun HomeScreen(
     val appsByPkg = remember(state.apps) { state.apps.associateBy { it.packageName } }
 
     LazyColumn(
+        state = listState,
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 106.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -188,6 +199,7 @@ fun HomeScreen(
                             durationText = DurationFormatter.formatMinutes(today.productiveMinutes),
                             dotColor = c.productive,
                             valueColor = c.textPrimary,
+                            isSelected = selectedSlice == AppCategory.PRODUCTIVE,
                             isDimmed = selectedSlice != null && selectedSlice != AppCategory.PRODUCTIVE,
                             onClick = {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -200,6 +212,7 @@ fun HomeScreen(
                             durationText = DurationFormatter.formatMinutes(today.neutralMinutes),
                             dotColor = c.neutral,
                             valueColor = c.textPrimary,
+                            isSelected = selectedSlice == AppCategory.NEUTRAL,
                             isDimmed = selectedSlice != null && selectedSlice != AppCategory.NEUTRAL,
                             onClick = {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -212,6 +225,7 @@ fun HomeScreen(
                             durationText = DurationFormatter.formatMinutes(today.wastedMinutes),
                             dotColor = c.wasted,
                             valueColor = c.wasted,
+                            isSelected = selectedSlice == AppCategory.WASTED,
                             isDimmed = selectedSlice != null && selectedSlice != AppCategory.WASTED,
                             onClick = {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -267,23 +281,31 @@ fun HomeScreen(
                 ) {
                     Text("FOCUS BALANCE", style = MaterialTheme.typography.labelMedium.copy(fontSize = 10.sp), color = c.textSecondary)
                     Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = when {
-                            today.productiveMinutes == 0 && today.wastedMinutes == 0 -> "0m"
-                            focusDiffMinutes >= 0 -> "+${DurationFormatter.formatMinutes(focusDiffMinutes)}"
-                            else -> "-${DurationFormatter.formatMinutes(-focusDiffMinutes)}"
-                        },
-                        style = MaterialTheme.typography.headlineLarge.copy(
-                            fontSize = 22.sp,
-                            fontFeatureSettings = "tnum"
-                        ),
-                        color = when {
-                            today.productiveMinutes == 0 && today.wastedMinutes == 0 -> c.textPrimary
-                            focusDiffMinutes >= 0 -> c.productive
-                            else -> c.wasted
-                        },
-                        maxLines = 1
-                    )
+                    val focusText = when {
+                        today.productiveMinutes == 0 && today.wastedMinutes == 0 -> "0m"
+                        focusDiffMinutes >= 0 -> "+${DurationFormatter.formatMinutes(focusDiffMinutes)}"
+                        else -> "-${DurationFormatter.formatMinutes(-focusDiffMinutes)}"
+                    }
+                    val focusColor = when {
+                        today.productiveMinutes == 0 && today.wastedMinutes == 0 -> c.textPrimary
+                        focusDiffMinutes >= 0 -> c.productive
+                        else -> c.wasted
+                    }
+                    AnimatedContent(
+                        targetState = focusText to focusColor,
+                        transitionSpec = { (fadeIn(tween(180)) + slideInVertically { it / 5 }) togetherWith fadeOut(tween(110)) },
+                        label = "focusBalanceValue"
+                    ) { (txt, col) ->
+                        Text(
+                            text = txt,
+                            style = MaterialTheme.typography.headlineLarge.copy(
+                                fontSize = 22.sp,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = col,
+                            maxLines = 1
+                        )
+                    }
                     Spacer(Modifier.height(2.dp))
                     Text(
                         text = "${DurationFormatter.formatMinutes(today.productiveMinutes)} prod · ${DurationFormatter.formatMinutes(today.wastedMinutes)} wasted",
@@ -382,7 +404,7 @@ fun HomeScreen(
                         color = c.accentTeal,
                         modifier = Modifier
                             .clip(CircleShape)
-                            .clickable(onClick = onManageApps)
+                            .bouncyClickable(pressedScale = 0.93f, onClick = onManageApps)
                             .padding(horizontal = 8.dp, vertical = 6.dp)
                     )
                 }
@@ -403,7 +425,7 @@ fun HomeScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(14.dp))
-                                .clickable { onOpenAppDetail(entry.app.packageName) }
+                                .bouncyClickable(pressedScale = 0.978f) { onOpenAppDetail(entry.app.packageName) }
                                 .padding(vertical = 10.dp, horizontal = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -450,14 +472,35 @@ private fun CleanLegendRow(
     durationText: String,
     dotColor: Color,
     valueColor: Color,
+    isSelected: Boolean,
     isDimmed: Boolean,
     onClick: () -> Unit
 ) {
-    val alpha = if (isDimmed) 0.42f else 1f
+    val alpha by animateFloatAsState(
+        targetValue = if (isDimmed) 0.36f else 1f,
+        animationSpec = tween(180),
+        label = "legendAlpha"
+    )
+    val rowScale = animateFloatAsState(
+        targetValue = when {
+            isSelected -> 1.035f
+            isDimmed -> 0.985f
+            else -> 1f
+        },
+        animationSpec = spring(dampingRatio = 0.60f, stiffness = 450f),
+        label = "legendScale"
+    )
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .graphicsLayer {
+                val s = rowScale.value
+                scaleX = s
+                scaleY = s
+            }
+            .clip(RoundedCornerShape(10.dp))
+            .bouncyClickable(pressedScale = 0.945f, withHaptics = false, onClick = onClick)
+            .padding(vertical = 2.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(

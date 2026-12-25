@@ -2,6 +2,14 @@ package com.example.ui.screens
 
 import android.app.DatePickerDialog
 import android.graphics.Bitmap
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -20,7 +28,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -66,10 +76,12 @@ import com.example.domain.DurationFormatter
 import com.example.ui.RewindUiState
 import com.example.ui.components.AppBadgeIcon
 import com.example.ui.components.DailyComparisonBarChart
+import com.example.ui.components.GlidingSegmentedRow
 import com.example.ui.components.OneUiCard
 import com.example.ui.components.ScreenTimeDonutChart
 import com.example.ui.components.StaggeredEntrance
 import com.example.ui.components.YearlyTrendLineChart
+import com.example.ui.components.bouncyClickable
 import com.example.ui.components.rememberAppIcon
 import com.example.ui.theme.RewindTheme
 import com.example.ui.theme.WrappedEmerald
@@ -94,7 +106,8 @@ fun AnalyticsScreen(
     onToggleWrappedLockPreview: () -> Unit,
     onOpenWrapped: (isAnnual: Boolean) -> Unit,
     onOpenAppDetail: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    listState: LazyListState = rememberLazyListState()
 ) {
     val c = RewindTheme.colors
     val haptics = LocalHapticFeedback.current
@@ -119,6 +132,7 @@ fun AnalyticsScreen(
     val breakdownEntries = remember(stats.appEntries) { stats.appEntries.filter { it.minutes > 0 } }
 
     LazyColumn(
+        state = listState,
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 106.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -126,58 +140,37 @@ fun AnalyticsScreen(
         // Top Segmented Date Filter Bar: Today | Week | Month | More ▾
         item(key = "analytics_preset_bar") {
             StaggeredEntrance(0) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(CircleShape)
-                    .background(c.surfaceMuted)
-                    .border(1.dp, c.border, CircleShape)
-                    .padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                listOf(DateRangePreset.TODAY, DateRangePreset.WEEK, DateRangePreset.MONTH).forEach { preset ->
-                    val active = state.analyticsPreset == preset
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(CircleShape)
-                            .background(if (active) MaterialTheme.colorScheme.surface else Color.Transparent)
-                            .testTag("analytics_preset_${preset.name.lowercase()}")
-                            .clickable {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onSelectPreset(preset)
-                            }
-                            .padding(vertical = 10.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = preset.label,
-                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.5.sp),
-                            color = if (active) c.textPrimary else c.textSecondary
-                        )
-                    }
+                val presetBarIndex = when (state.analyticsPreset) {
+                    DateRangePreset.TODAY -> 0
+                    DateRangePreset.WEEK -> 1
+                    DateRangePreset.MONTH -> 2
+                    else -> 3
                 }
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(CircleShape)
-                        .background(if (isMoreActive) MaterialTheme.colorScheme.surface else Color.Transparent)
-                        .testTag("analytics_preset_more")
-                        .clickable {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            showMoreSheet = true
+                GlidingSegmentedRow(
+                    items = listOf(
+                        DateRangePreset.TODAY.label,
+                        DateRangePreset.WEEK.label,
+                        DateRangePreset.MONTH.label,
+                        moreLabel
+                    ),
+                    selectedIndex = presetBarIndex,
+                    onSelect = { idx ->
+                        when (idx) {
+                            0 -> onSelectPreset(DateRangePreset.TODAY)
+                            1 -> onSelectPreset(DateRangePreset.WEEK)
+                            2 -> onSelectPreset(DateRangePreset.MONTH)
+                            else -> showMoreSheet = true
                         }
-                        .padding(vertical = 10.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = moreLabel,
-                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.5.sp),
-                        color = if (isMoreActive) c.textPrimary else c.textSecondary
+                    },
+                    verticalPadding = 10.dp,
+                    testTags = listOf(
+                        "analytics_preset_today",
+                        "analytics_preset_week",
+                        "analytics_preset_month",
+                        "analytics_preset_more"
                     )
-                }
+                )
             }
-        }
         }
 
         // TIME YOU VANISHED — Dramatic Regret Calculator Hero Card
@@ -237,14 +230,20 @@ fun AnalyticsScreen(
                     }
                 }
                 Spacer(Modifier.height(6.dp))
-                Text(
-                    text = DurationFormatter.formatDaysHoursMinutes(activeRegretMinutes),
-                    style = MaterialTheme.typography.headlineLarge.copy(
-                        fontSize = 26.sp,
-                        fontFeatureSettings = "tnum"
-                    ),
-                    color = Color.White
-                )
+                AnimatedContent(
+                    targetState = DurationFormatter.formatDaysHoursMinutes(activeRegretMinutes),
+                    transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(110)) },
+                    label = "regretDuration"
+                ) { durationText ->
+                    Text(
+                        text = durationText,
+                        style = MaterialTheme.typography.headlineLarge.copy(
+                            fontSize = 26.sp,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = Color.White
+                    )
+                }
                 Spacer(Modifier.height(6.dp))
                 val wowSubtext = if (regret.previousWeekWasted > 0) {
                     "7d wasted: ${DurationFormatter.formatMinutes(regret.weekWasted)} vs ${DurationFormatter.formatMinutes(regret.previousWeekWasted)} prior week."
@@ -259,34 +258,20 @@ fun AnalyticsScreen(
                 )
                 Spacer(Modifier.height(12.dp))
 
-                // Switchable Timeframe Row
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    listOf("Today", "Week", "Month", "Year", "Lifetime").forEach { label ->
-                        val sel = regretTab == label
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(CircleShape)
-                                .background(if (sel) Color.White else Color.White.copy(alpha = 0.10f))
-                                .clickable {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    regretTab = label
-                                }
-                                .padding(vertical = 6.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = if (label == "Lifetime") "All" else label,
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = if (sel) Color(0xFF14171C) else Color.White.copy(alpha = 0.85f),
-                                maxLines = 1
-                            )
-                        }
-                    }
-                }
+                // Switchable Timeframe Row with Gliding Pill
+                val regretTabs = remember { listOf("Today", "Week", "Month", "Year", "Lifetime") }
+                GlidingSegmentedRow(
+                    items = listOf("Today", "Week", "Month", "Year", "All"),
+                    selectedIndex = regretTabs.indexOf(regretTab).coerceAtLeast(0),
+                    onSelect = { regretTab = regretTabs[it] },
+                    containerColor = Color.White.copy(alpha = 0.10f),
+                    borderColor = Color.White.copy(alpha = 0.14f),
+                    indicatorColor = Color.White,
+                    selectedTextColor = Color(0xFF14171C),
+                    unselectedTextColor = Color.White.copy(alpha = 0.86f),
+                    verticalPadding = 6.dp,
+                    fontSizeSp = 11.5f
+                )
 
                 Spacer(Modifier.height(12.dp))
                 Row(
@@ -371,7 +356,7 @@ fun AnalyticsScreen(
                                     else Color.White.copy(alpha = 0.18f),
                                     CircleShape
                                 )
-                                .clickable { onToggleWrappedLockPreview() }
+                                .bouncyClickable(pressedScale = 0.92f) { onToggleWrappedLockPreview() }
                                 .padding(horizontal = 10.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -400,7 +385,12 @@ fun AnalyticsScreen(
 
                     if (!wState.isUnlocked) {
                         val left = (30 - wState.daysTracked).coerceAtLeast(0)
-                        val pct = (wState.daysTracked / 30f).coerceIn(0f, 1f)
+                        val pctTarget = (wState.daysTracked / 30f).coerceIn(0f, 1f)
+                        val pctAnim by animateFloatAsState(
+                            targetValue = pctTarget,
+                            animationSpec = spring(dampingRatio = 0.78f, stiffness = 360f),
+                            label = "wrappedUnlockPct"
+                        )
                         Spacer(Modifier.height(10.dp))
                         Column(
                             modifier = Modifier
@@ -426,7 +416,7 @@ fun AnalyticsScreen(
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .fillMaxWidth(pct)
+                                        .fillMaxWidth(pctAnim)
                                         .fillMaxHeight()
                                         .clip(CircleShape)
                                         .background(WrappedSpotifyGreen)
@@ -556,7 +546,8 @@ fun AnalyticsScreen(
         } else {
             itemsIndexed(
                 items = breakdownEntries,
-                key = { _, entry -> entry.app.packageName }
+                key = { _, entry -> entry.app.packageName },
+                contentType = { _, _ -> "analytics_app_row" }
             ) { idx, entry ->
                 val bmp = rememberAppIcon(entry.app.packageName, loadIcon, getCachedIcon)
                 val rowShape = when {
@@ -568,10 +559,11 @@ fun AnalyticsScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .animateItem()
                         .clip(rowShape)
                         .background(c.surfaceGlass)
                         .border(1.dp, c.border, rowShape)
-                        .clickable { onOpenAppDetail(entry.app.packageName) }
+                        .bouncyClickable(pressedScale = 0.965f) { onOpenAppDetail(entry.app.packageName) }
                         .padding(vertical = 11.dp, horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -617,13 +609,19 @@ private fun RegretStatCell(label: String, value: String, modifier: Modifier = Mo
     ) {
         Text(label, style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.62f))
         Spacer(Modifier.height(2.dp))
-        Text(
-            text = value,
-            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold, fontFeatureSettings = "tnum"),
-            color = Color.White,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        AnimatedContent(
+            targetState = value,
+            transitionSpec = { (fadeIn(tween(180)) + slideInVertically { it / 4 }) togetherWith fadeOut(tween(110)) },
+            label = "regretCell"
+        ) { v ->
+            Text(
+                text = v,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold, fontFeatureSettings = "tnum"),
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 
@@ -646,7 +644,7 @@ private fun WrappedPosterCard(
             .clip(RoundedCornerShape(20.dp))
             .background(brush)
             .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(20.dp))
-            .clickable(onClick = onClick)
+            .bouncyClickable(pressedScale = 0.96f, onClick = onClick)
             .padding(13.dp)
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
@@ -834,7 +832,7 @@ private fun PresetPreviewRow(
             .clip(RoundedCornerShape(18.dp))
             .background(if (selected) c.accentSoft else c.surfaceMuted)
             .border(1.dp, if (selected) c.accentTeal else Color.Transparent, RoundedCornerShape(18.dp))
-            .clickable(onClick = onClick)
+            .bouncyClickable(pressedScale = 0.975f, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 13.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically

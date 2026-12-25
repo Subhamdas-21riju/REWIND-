@@ -10,6 +10,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -60,6 +61,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -104,15 +106,33 @@ fun ScreenTimeDonutChart(
     LaunchedEffect(reduced, hasAnimated) {
         if (reduced || hasAnimated) sweepProgress.snapTo(1f)
         else {
-            sweepProgress.snapTo(0.20f)
-            sweepProgress.animateTo(1f, tween(460, easing = FastOutSlowInEasing))
+            sweepProgress.snapTo(0.25f)
+            sweepProgress.animateTo(1f, tween(300, easing = FastOutSlowInEasing))
             hasAnimated = true
         }
     }
 
-    val prodStroke by animateDpAsState(if (selectedCategory == AppCategory.PRODUCTIVE) 20.dp else 15.dp, spring(dampingRatio = 0.65f), label = "ps")
-    val neutStroke by animateDpAsState(if (selectedCategory == AppCategory.NEUTRAL) 20.dp else 15.dp, spring(dampingRatio = 0.65f), label = "ns")
-    val wastStroke by animateDpAsState(if (selectedCategory == AppCategory.WASTED) 20.dp else 15.dp, spring(dampingRatio = 0.65f), label = "ws")
+    val prodStroke by animateDpAsState(if (selectedCategory == AppCategory.PRODUCTIVE) 22.dp else 15.dp, spring(dampingRatio = 0.56f, stiffness = 420f), label = "ps")
+    val neutStroke by animateDpAsState(if (selectedCategory == AppCategory.NEUTRAL) 22.dp else 15.dp, spring(dampingRatio = 0.56f, stiffness = 420f), label = "ns")
+    val wastStroke by animateDpAsState(if (selectedCategory == AppCategory.WASTED) 22.dp else 15.dp, spring(dampingRatio = 0.56f, stiffness = 420f), label = "ws")
+    val chartPulse by animateFloatAsState(if (selectedCategory != null) 1.045f else 1f, spring(dampingRatio = 0.56f, stiffness = 440f), label = "donutPulse")
+
+    val prodAlpha by animateFloatAsState(if (selectedCategory == null || selectedCategory == AppCategory.PRODUCTIVE) 1f else 0.24f, tween(180), label = "pa")
+    val neutAlpha by animateFloatAsState(if (selectedCategory == null || selectedCategory == AppCategory.NEUTRAL) 1f else 0.24f, tween(180), label = "na")
+    val wastAlpha by animateFloatAsState(if (selectedCategory == null || selectedCategory == AppCategory.WASTED) 1f else 0.24f, tween(180), label = "wa")
+    val prodHalo by animateFloatAsState(if (selectedCategory == AppCategory.PRODUCTIVE) 0.24f else 0f, tween(180), label = "ph")
+    val neutHalo by animateFloatAsState(if (selectedCategory == AppCategory.NEUTRAL) 0.24f else 0f, tween(180), label = "nh")
+    val wastHalo by animateFloatAsState(if (selectedCategory == AppCategory.WASTED) 0.24f else 0f, tween(180), label = "wh")
+
+    val prodBrush = remember(c.chartGradientProd) {
+        Brush.linearGradient(listOf(c.chartGradientProd.first, c.chartGradientProd.second))
+    }
+    val neutBrush = remember(c.chartGradientNeutral) {
+        Brush.linearGradient(listOf(c.chartGradientNeutral.first, c.chartGradientNeutral.second))
+    }
+    val wastBrush = remember(c.chartGradientWasted) {
+        Brush.linearGradient(listOf(c.chartGradientWasted.first, c.chartGradientWasted.second))
+    }
 
     val centerValue = when (selectedCategory) {
         AppCategory.PRODUCTIVE -> productiveMinutes
@@ -129,7 +149,12 @@ fun ScreenTimeDonutChart(
     }
 
     Box(
-        modifier = modifier.size(chartSize),
+        modifier = modifier
+            .size(chartSize)
+            .graphicsLayer {
+                scaleX = chartPulse
+                scaleY = chartPulse
+            },
         contentAlignment = Alignment.Center
     ) {
         Canvas(
@@ -155,19 +180,19 @@ fun ScreenTimeDonutChart(
                     }
                 }
         ) {
-            val baseInset = 24f
+            val baseInset = 14.dp.toPx()
             val arcSize = Size(size.width - baseInset * 2, size.height - baseInset * 2)
             val topLeft = Offset(baseInset, baseInset)
             val progress = sweepProgress.value
             val rawProdSweep = (productiveMinutes / safeTotal) * 360f * progress
             val rawNeutSweep = (neutralMinutes / safeTotal) * 360f * progress
             val rawWastSweep = (wastedMinutes / safeTotal) * 360f * progress
-            val activeSlices = listOf(rawProdSweep, rawNeutSweep, rawWastSweep).count { it > 3f }
-            val gap = if (activeSlices > 1) 2.6f else 0f
+            val activeSlices = listOf(rawProdSweep, rawNeutSweep, rawWastSweep).count { it > 4f }
+            val gap = if (activeSlices > 1) 4.0f else 0f
 
-            // Track
+            // Subtle architectural ring track
             drawArc(
-                color = c.surfaceMuted.copy(alpha = 0.78f),
+                color = c.surfaceMuted.copy(alpha = 0.72f),
                 startAngle = 0f,
                 sweepAngle = 360f,
                 useCenter = false,
@@ -175,13 +200,30 @@ fun ScreenTimeDonutChart(
                 size = arcSize,
                 style = Stroke(width = 15.dp.toPx(), cap = StrokeCap.Butt)
             )
+            // Delicate inner hairline ring
+            drawCircle(
+                color = c.border,
+                radius = (arcSize.width / 2f) - 11.dp.toPx(),
+                style = Stroke(width = 1.dp.toPx())
+            )
 
-            // Productive (Nordic Sage)
+            // Productive (Emerald Gradient)
             if (rawProdSweep > 0.5f) {
-                val drawSweep = (rawProdSweep - gap).coerceAtLeast(1.2f)
+                val drawSweep = (rawProdSweep - gap).coerceAtLeast(1.5f)
+                if (prodHalo > 0.01f) {
+                    drawArc(
+                        color = c.productive.copy(alpha = prodHalo),
+                        startAngle = -90f + gap * 0.5f,
+                        sweepAngle = drawSweep,
+                        useCenter = false,
+                        topLeft = topLeft,
+                        size = arcSize,
+                        style = Stroke(width = 27.dp.toPx(), cap = StrokeCap.Butt)
+                    )
+                }
                 drawArc(
-                    color = c.productive,
-                    alpha = if (selectedCategory == null || selectedCategory == AppCategory.PRODUCTIVE) 1f else 0.30f,
+                    brush = prodBrush,
+                    alpha = prodAlpha,
                     startAngle = -90f + gap * 0.5f,
                     sweepAngle = drawSweep,
                     useCenter = false,
@@ -190,12 +232,23 @@ fun ScreenTimeDonutChart(
                     style = Stroke(width = prodStroke.toPx(), cap = StrokeCap.Butt)
                 )
             }
-            // Normal (Glacier Blue)
+            // Normal (Quartz Slate Gradient)
             if (rawNeutSweep > 0.5f) {
-                val drawSweep = (rawNeutSweep - gap).coerceAtLeast(1.2f)
+                val drawSweep = (rawNeutSweep - gap).coerceAtLeast(1.5f)
+                if (neutHalo > 0.01f) {
+                    drawArc(
+                        color = c.neutral.copy(alpha = neutHalo),
+                        startAngle = -90f + rawProdSweep + gap * 0.5f,
+                        sweepAngle = drawSweep,
+                        useCenter = false,
+                        topLeft = topLeft,
+                        size = arcSize,
+                        style = Stroke(width = 27.dp.toPx(), cap = StrokeCap.Butt)
+                    )
+                }
                 drawArc(
-                    color = c.neutral,
-                    alpha = if (selectedCategory == null || selectedCategory == AppCategory.NEUTRAL) 1f else 0.30f,
+                    brush = neutBrush,
+                    alpha = neutAlpha,
                     startAngle = -90f + rawProdSweep + gap * 0.5f,
                     sweepAngle = drawSweep,
                     useCenter = false,
@@ -204,12 +257,23 @@ fun ScreenTimeDonutChart(
                     style = Stroke(width = neutStroke.toPx(), cap = StrokeCap.Butt)
                 )
             }
-            // Wasted (Nordic Coral)
+            // Wasted (Crimson Rose Gradient)
             if (rawWastSweep > 0.5f) {
-                val drawSweep = (rawWastSweep - gap).coerceAtLeast(1.2f)
+                val drawSweep = (rawWastSweep - gap).coerceAtLeast(1.5f)
+                if (wastHalo > 0.01f) {
+                    drawArc(
+                        color = c.wasted.copy(alpha = wastHalo),
+                        startAngle = -90f + rawProdSweep + rawNeutSweep + gap * 0.5f,
+                        sweepAngle = drawSweep,
+                        useCenter = false,
+                        topLeft = topLeft,
+                        size = arcSize,
+                        style = Stroke(width = 27.dp.toPx(), cap = StrokeCap.Butt)
+                    )
+                }
                 drawArc(
-                    color = c.wasted,
-                    alpha = if (selectedCategory == null || selectedCategory == AppCategory.WASTED) 1f else 0.30f,
+                    brush = wastBrush,
+                    alpha = wastAlpha,
                     startAngle = -90f + rawProdSweep + rawNeutSweep + gap * 0.5f,
                     sweepAngle = drawSweep,
                     useCenter = false,
@@ -222,7 +286,7 @@ fun ScreenTimeDonutChart(
 
         AnimatedContent(
             targetState = Triple(DurationFormatter.formatMinutes(centerValue), centerLabel, centerColor),
-            transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
+            transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(110)) },
             label = "donutCenter"
         ) { (txt, lbl, col) ->
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -270,8 +334,8 @@ fun HourlyTimelineChart(
     LaunchedEffect(reduced, hasAnimated) {
         if (reduced || hasAnimated) progress.snapTo(1f)
         else {
-            progress.snapTo(0.12f)
-            progress.animateTo(1f, spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow))
+            progress.snapTo(0.18f)
+            progress.animateTo(1f, spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessMedium))
             hasAnimated = true
         }
     }
@@ -304,6 +368,12 @@ fun HourlyTimelineChart(
         }
     } else c.textTertiary
 
+    val animatedHour by animateFloatAsState(
+        targetValue = selectedHour.coerceIn(0, 23).toFloat(),
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
+        label = "hourlySelectorGlide"
+    )
+
     Column(modifier = modifier.fillMaxWidth()) {
         Canvas(
             modifier = Modifier
@@ -327,6 +397,15 @@ fun HourlyTimelineChart(
             val radius = 4.dp.toPx()
             val strokeW = 1.dp.toPx()
 
+            // Gliding subtle highlight beam behind the selected hour slot
+            val beamX = animatedHour * slotW
+            drawRoundRect(
+                color = c.accentTeal.copy(alpha = 0.10f),
+                topLeft = Offset(beamX, 0f),
+                size = Size(slotW, size.height),
+                cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx())
+            )
+
             for (i in 0..23) {
                 val b = full24[i]
                 val frac = (b.activeMinutes.toFloat() / maxMin.toFloat()).coerceIn(0f, 1f)
@@ -344,7 +423,7 @@ fun HourlyTimelineChart(
                 )
                 if (isSelected) {
                     drawRoundRect(
-                        color = c.accentTeal.copy(alpha = 0.80f),
+                        color = c.accentTeal.copy(alpha = 0.85f),
                         topLeft = Offset(x, y),
                         size = Size(barW, barH),
                         cornerRadius = CornerRadius(radius, radius),
@@ -418,7 +497,7 @@ fun YearlyTrendLineChart(
         if (reduced || hasAnimated) drawProgress.snapTo(1f)
         else {
             drawProgress.snapTo(0f)
-            drawProgress.animateTo(1f, tween(560, easing = FastOutSlowInEasing))
+            drawProgress.animateTo(1f, tween(340, easing = FastOutSlowInEasing))
             hasAnimated = true
         }
     }
@@ -438,6 +517,11 @@ fun YearlyTrendLineChart(
     val maxVal = remember(points) { max(1, points.maxOf { it.totalMinutes }).toFloat() }
     val clampedSel = selectedIdx.coerceIn(0, points.lastIndex)
     val selPoint = points[clampedSel]
+    val animatedSelFloat by animateFloatAsState(
+        targetValue = clampedSel.toFloat(),
+        animationSpec = spring(dampingRatio = 0.74f, stiffness = Spring.StiffnessMedium),
+        label = "trendMarkerGlide"
+    )
     val reusablePaths = remember { Array(3) { Path() } }
     val totalAreaPath = remember { Path() }
     val totalAreaBrush = remember(c.accentBlue) {
@@ -526,16 +610,17 @@ fun YearlyTrendLineChart(
             drawSeries(reusablePaths[2], { it.wastedMinutes }, c.wasted)
 
             if (clampedSel < visibleCount) {
+                val glideX = if (count == 1) w * 0.5f else (animatedSelFloat / denom).coerceIn(0f, 1f) * w
+                drawLine(c.neutral.copy(alpha = 0.48f), Offset(glideX, 0f), Offset(glideX, baseBottom), strokeWidth = 1.2.dp.toPx())
                 val sx = xAt(clampedSel)
-                drawLine(c.neutral.copy(alpha = 0.45f), Offset(sx, 0f), Offset(sx, baseBottom), strokeWidth = 1.dp.toPx())
                 listOf(
                     selPoint.totalMinutes to c.accentBlue,
                     selPoint.productiveMinutes to c.productive,
                     selPoint.wastedMinutes to c.wasted
                 ).forEach { (value, col) ->
                     val center = Offset(sx, yAt(value))
-                    drawCircle(c.surfaceGlass, 6.dp.toPx(), center)
-                    drawCircle(col, 4.2.dp.toPx(), center)
+                    drawCircle(c.surfaceGlass, 6.2.dp.toPx(), center)
+                    drawCircle(col, 4.3.dp.toPx(), center)
                 }
             }
         }
@@ -557,18 +642,24 @@ fun YearlyTrendLineChart(
 
         if (selPoint != null) {
             Spacer(Modifier.height(8.dp))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(c.surfaceMuted)
-                    .padding(horizontal = 10.dp, vertical = 7.dp),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(selPoint.yearMonth, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = c.textPrimary)
-                Text("T ${DurationFormatter.formatMinutes(selPoint.totalMinutes)}", style = MaterialTheme.typography.labelSmall, color = c.accentBlue)
-                Text("P ${DurationFormatter.formatMinutes(selPoint.productiveMinutes)}", style = MaterialTheme.typography.labelSmall, color = c.productive)
-                Text("W ${DurationFormatter.formatMinutes(selPoint.wastedMinutes)}", style = MaterialTheme.typography.labelSmall, color = c.wasted)
+            AnimatedContent(
+                targetState = selPoint,
+                transitionSpec = { (fadeIn(tween(150)) + slideInVertically { it / 5 }) togetherWith fadeOut(tween(100)) },
+                label = "trendPointReadout"
+            ) { pt ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(c.surfaceMuted)
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(pt.yearMonth, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = c.textPrimary)
+                    Text("T ${DurationFormatter.formatMinutes(pt.totalMinutes)}", style = MaterialTheme.typography.labelSmall, color = c.accentBlue)
+                    Text("P ${DurationFormatter.formatMinutes(pt.productiveMinutes)}", style = MaterialTheme.typography.labelSmall, color = c.productive)
+                    Text("W ${DurationFormatter.formatMinutes(pt.wastedMinutes)}", style = MaterialTheme.typography.labelSmall, color = c.wasted)
+                }
             }
         }
     }
@@ -598,8 +689,8 @@ fun DailyComparisonBarChart(
     LaunchedEffect(reduced, hasAnimated) {
         if (reduced || hasAnimated) anim.snapTo(1f)
         else {
-            anim.snapTo(0.12f)
-            anim.animateTo(1f, spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow))
+            anim.snapTo(0.18f)
+            anim.animateTo(1f, spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMedium))
             hasAnimated = true
         }
     }
@@ -850,24 +941,30 @@ fun PinchZoomHistoryChart(
         Spacer(Modifier.height(7.dp))
 
         if (selectedItem != null) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "${DateUtil.formatFullDate(selectedItem.first)} · ${DurationFormatter.formatMinutes(selectedItem.second)}",
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        fontWeight = FontWeight.Bold,
-                        fontFeatureSettings = "tnum"
-                    ),
-                    color = c.textPrimary
-                )
-                Text(
-                    text = "${history.size}d archive",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = c.textTertiary
-                )
+            AnimatedContent(
+                targetState = selectedItem,
+                transitionSpec = { (fadeIn(tween(150)) + slideInVertically { it / 5 }) togetherWith fadeOut(tween(100)) },
+                label = "historyPointReadout"
+            ) { item ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "${DateUtil.formatFullDate(item.first)} · ${DurationFormatter.formatMinutes(item.second)}",
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = c.textPrimary
+                    )
+                    Text(
+                        text = "${history.size}d archive",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = c.textTertiary
+                    )
+                }
             }
         }
     }
@@ -879,7 +976,7 @@ private fun ZoomPillBtn(label: String, onClick: () -> Unit) {
         modifier = Modifier
             .minimumInteractiveComponentSize()
             .clip(CircleShape)
-            .clickable(onClick = onClick)
+            .bouncyClickable(pressedScale = 0.90f, withHaptics = false, onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 4.dp),
         contentAlignment = Alignment.Center
     ) {

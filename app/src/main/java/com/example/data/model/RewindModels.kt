@@ -17,7 +17,8 @@ enum class RoastTone(val label: String) {
 enum class ThemePreference(val label: String) {
     SYSTEM("System"),
     LIGHT("Light"),
-    DARK("Dark")
+    DARK("Dark"),
+    AMOLED("AMOLED")
 }
 
 enum class CapsuleCorner(val label: String) {

@@ -23,7 +23,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -33,7 +32,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -77,7 +75,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
@@ -120,6 +120,142 @@ class LayerOriginHolder {
     var offset: Offset = Offset.Zero
 }
 
+/** Tactile spring press + instant quick-tap rebound + haptics using deferred GPU graphicsLayer reads (zero recompositions). */
+fun Modifier.bouncyClickable(
+    enabled: Boolean = true,
+    pressedScale: Float = 0.955f,
+    withHaptics: Boolean = true,
+    onClick: () -> Unit
+): Modifier = composed {
+    val reduced = LocalReducedMotion.current
+    val haptics = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scaleState = animateFloatAsState(
+        targetValue = if (pressed && enabled && !reduced) pressedScale else 1f,
+        animationSpec = spring(dampingRatio = 0.56f, stiffness = 520f),
+        label = "bouncyScale"
+    )
+    val tapPulse = remember { Animatable(1f) }
+    this
+        .graphicsLayer {
+            val s = scaleState.value * tapPulse.value
+            scaleX = s
+            scaleY = s
+        }
+        .clickable(
+            enabled = enabled,
+            interactionSource = interactionSource,
+            indication = androidx.compose.material3.ripple(),
+            onClick = {
+                if (withHaptics) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                if (!reduced) {
+                    scope.launch {
+                        tapPulse.snapTo(pressedScale)
+                        tapPulse.animateTo(1f, spring(dampingRatio = 0.52f, stiffness = 560f))
+                    }
+                }
+                onClick()
+            }
+        )
+}
+
+/** Gliding spring-animated segmented control pill using zero SubcomposeLayout/IntrinsicSize for crash-free 120fps motion. */
+@Composable
+fun GlidingSegmentedRow(
+    items: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    containerColor: Color = RewindTheme.colors.surfaceMuted,
+    borderColor: Color = RewindTheme.colors.border,
+    indicatorColor: Color = MaterialTheme.colorScheme.surface,
+    selectedTextColor: Color = RewindTheme.colors.textPrimary,
+    unselectedTextColor: Color = RewindTheme.colors.textSecondary,
+    verticalPadding: Dp = 9.dp,
+    fontSizeSp: Float = 12.5f,
+    testTags: List<String> = emptyList()
+) {
+    if (items.isEmpty()) return
+    val haptics = LocalHapticFeedback.current
+    val safeIndex = selectedIndex.coerceIn(0, items.lastIndex)
+    val animatedIndex = animateFloatAsState(
+        targetValue = safeIndex.toFloat(),
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium),
+        label = "segmentGlideIndex"
+    )
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(CircleShape)
+            .background(containerColor)
+            .border(1.dp, borderColor, CircleShape)
+            .padding(4.dp)
+            .drawBehind {
+                val count = items.size.coerceAtLeast(1)
+                val slotW = size.width / count.toFloat()
+                val glideX = slotW * animatedIndex.value
+                drawRoundRect(
+                    color = indicatorColor,
+                    topLeft = androidx.compose.ui.geometry.Offset(glideX, 0f),
+                    size = androidx.compose.ui.geometry.Size(slotW, size.height),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height * 0.5f, size.height * 0.5f)
+                )
+            }
+    ) {
+        items.forEachIndexed { idx, label ->
+            val selected = idx == safeIndex
+            val textColor by animateColorAsState(
+                targetValue = if (selected) selectedTextColor else unselectedTextColor,
+                animationSpec = tween(140),
+                label = "segmentTextTint"
+            )
+            val interaction = remember { MutableInteractionSource() }
+            val pressed by interaction.collectIsPressedAsState()
+            val textScaleState = animateFloatAsState(
+                targetValue = if (pressed) 0.94f else 1f,
+                animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
+                label = "segmentTextScale"
+            )
+            val tag = testTags.getOrNull(idx).orEmpty()
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .then(if (tag.isNotBlank()) Modifier.testTag(tag) else Modifier)
+                    .clip(CircleShape)
+                    .clickable(
+                        interactionSource = interaction,
+                        indication = null,
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onSelect(idx)
+                        }
+                    )
+                    .padding(vertical = verticalPadding),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontSize = fontSizeSp.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                    ),
+                    color = textColor,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.graphicsLayer {
+                        val s = textScaleState.value
+                        scaleX = s
+                        scaleY = s
+                    }
+                )
+            }
+        }
+    }
+}
+
 /** Ambient mesh background giving Samsung One UI cards gentle translucent depth. */
 @Composable
 fun RewindMeshBackground(
@@ -148,8 +284,12 @@ fun RewindMeshBackground(
                     radius = r2
                 )
                 onDrawBehind {
-                    drawCircle(brush = b1, radius = r1, center = c1)
-                    drawCircle(brush = b2, radius = r2, center = c2)
+                    if (c.meshTopLeft != Color.Transparent) {
+                        drawCircle(brush = b1, radius = r1, center = c1)
+                    }
+                    if (c.meshTopRight != Color.Transparent) {
+                        drawCircle(brush = b2, radius = r2, center = c2)
+                    }
                 }
             }
     ) {
@@ -157,7 +297,7 @@ fun RewindMeshBackground(
     }
 }
 
-/** One UI continuous squircle frosted-glass card with subtle hairline border and press feel (skips press state on static cards). */
+/** One UI continuous squircle frosted-glass card with subtle hairline border and press feel (0dp dark shadow for butter scroll). */
 @Composable
 fun OneUiCard(
     modifier: Modifier = Modifier,
@@ -169,16 +309,22 @@ fun OneUiCard(
 ) {
     val c = RewindTheme.colors
     val shape = RoundedCornerShape(cornerRadius)
-    val shadowAmbient = Color.Black.copy(alpha = if (c.isDark) 0.28f else 0.05f)
-    val shadowSpot = Color.Black.copy(alpha = if (c.isDark) 0.28f else 0.06f)
-    val elevation = if (c.isDark) 4.dp else 2.dp
+    val elevation = if (c.isDark) 0.dp else 1.5.dp
+    val shadowMod = if (elevation > 0.dp) {
+        Modifier.shadow(
+            elevation = elevation,
+            shape = shape,
+            ambientColor = Color.Black.copy(alpha = 0.05f),
+            spotColor = Color.Black.copy(alpha = 0.06f)
+        )
+    } else Modifier
 
     if (onClick != null) {
         val interactionSource = remember { MutableInteractionSource() }
         val pressed by interactionSource.collectIsPressedAsState()
         val scale by animateFloatAsState(
-            targetValue = if (pressed) 0.976f else 1f,
-            animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+            targetValue = if (pressed) 0.972f else 1f,
+            animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMedium),
             label = "cardScale"
         )
         val haptics = LocalHapticFeedback.current
@@ -189,12 +335,7 @@ fun OneUiCard(
                     scaleX = scale
                     scaleY = scale
                 }
-                .shadow(
-                    elevation = elevation,
-                    shape = shape,
-                    ambientColor = shadowAmbient,
-                    spotColor = shadowSpot
-                )
+                .then(shadowMod)
                 .clip(shape)
                 .background(containerColor)
                 .border(1.dp, c.border, shape)
@@ -213,12 +354,7 @@ fun OneUiCard(
         Column(
             modifier = modifier
                 .fillMaxWidth()
-                .shadow(
-                    elevation = elevation,
-                    shape = shape,
-                    ambientColor = shadowAmbient,
-                    spotColor = shadowSpot
-                )
+                .then(shadowMod)
                 .clip(shape)
                 .background(containerColor)
                 .border(1.dp, c.border, shape)
@@ -228,7 +364,7 @@ fun OneUiCard(
     }
 }
 
-/** Lightweight one-shot GPU entrance micro-animation for visible cards; never re-triggers or jitters on scroll. */
+/** Lightweight GPU entrance micro-animation for top cards on tab enter; never re-triggers or jitters on scroll. */
 @Composable
 fun StaggeredEntrance(
     index: Int,
@@ -236,17 +372,17 @@ fun StaggeredEntrance(
     content: @Composable () -> Unit
 ) {
     val reduced = LocalReducedMotion.current
-    if (index > 3 || reduced) {
+    if (index > 4 || reduced) {
         Box(modifier = modifier) { content() }
         return
     }
-    var hasPlayed by rememberSaveable(index) { mutableStateOf(false) }
+    var hasPlayed by remember(index) { mutableStateOf(false) }
     val progress = remember { Animatable(if (hasPlayed) 1f else 0f) }
-    LaunchedEffect(hasPlayed) {
+    LaunchedEffect(index) {
         if (!hasPlayed) {
             progress.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 150, delayMillis = index * 22, easing = FastOutSlowInEasing)
+                animationSpec = tween(durationMillis = 220, delayMillis = index * 28, easing = FastOutSlowInEasing)
             )
             hasPlayed = true
         }
@@ -254,8 +390,11 @@ fun StaggeredEntrance(
     Box(
         modifier = modifier.graphicsLayer {
             val p = progress.value
-            alpha = 0.84f + (0.16f * p)
-            translationY = (1f - p) * 6.dp.toPx()
+            alpha = 0.35f + (0.65f * p)
+            translationY = (1f - p) * 18.dp.toPx()
+            val s = 0.985f + (0.015f * p)
+            scaleX = s
+            scaleY = s
         }
     ) {
         content()
@@ -387,10 +526,15 @@ fun FloatingGlassNavCapsule(
     val haptics = LocalHapticFeedback.current
     val capsuleOrigin = remember { LayerOriginHolder() }
     val canHardwareBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && backdropLayer != null && backdropOrigin != null
-    val blurPx = with(LocalDensity.current) { 12.dp.toPx() }
+    val blurPx = with(LocalDensity.current) { 6.dp.toPx() }
     val glassBlurEffect = remember(blurPx, canHardwareBlur) {
-        if (canHardwareBlur) BlurEffect(blurPx, blurPx, TileMode.Mirror) else null
+        if (canHardwareBlur) BlurEffect(blurPx, blurPx, TileMode.Clamp) else null
     }
+    val animatedTabIndex = animateFloatAsState(
+        targetValue = activeIdx.toFloat(),
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
+        label = "navPillIdx"
+    )
 
     Box(
         modifier = modifier
@@ -399,17 +543,23 @@ fun FloatingGlassNavCapsule(
             .padding(bottom = 14.dp, start = 16.dp, end = 16.dp),
         contentAlignment = Alignment.Center
     ) {
-        val glassFillBrush = remember(c.isDark, canHardwareBlur) {
-            if (c.isDark) {
-                Brush.verticalGradient(
+        val glassFillBrush = remember(c.isDark, c.isAmoled, canHardwareBlur) {
+            when {
+                c.isAmoled -> Brush.verticalGradient(
+                    colors = if (canHardwareBlur) {
+                        listOf(Color(0xA6030406), Color(0xC2000000))
+                    } else {
+                        listOf(Color(0xEB050608), Color(0xF5000000))
+                    }
+                )
+                c.isDark -> Brush.verticalGradient(
                     colors = if (canHardwareBlur) {
                         listOf(Color(0x9E191B20), Color(0xBA121418))
                     } else {
                         listOf(Color(0xEA181A1F), Color(0xF0131519))
                     }
                 )
-            } else {
-                Brush.verticalGradient(
+                else -> Brush.verticalGradient(
                     colors = if (canHardwareBlur) {
                         listOf(Color(0xA8FFFFFF), Color(0x8EE6F0FC))
                     } else {
@@ -418,21 +568,21 @@ fun FloatingGlassNavCapsule(
                 )
             }
         }
-        val glassSheenBrush = remember(c.isDark) {
+        val glassSheenBrush = remember(c.isDark, c.isAmoled) {
             Brush.linearGradient(
-                colors = if (c.isDark) {
-                    listOf(Color.White.copy(alpha = 0.09f), Color.White.copy(alpha = 0.02f), Color.Transparent)
-                } else {
-                    listOf(Color.White.copy(alpha = 0.65f), Color(0x18BAE6FD), Color.Transparent)
+                colors = when {
+                    c.isAmoled -> listOf(Color.White.copy(alpha = 0.07f), Color.White.copy(alpha = 0.01f), Color.Transparent)
+                    c.isDark -> listOf(Color.White.copy(alpha = 0.09f), Color.White.copy(alpha = 0.02f), Color.Transparent)
+                    else -> listOf(Color.White.copy(alpha = 0.65f), Color(0x18BAE6FD), Color.Transparent)
                 }
             )
         }
-        val glassRimBrush = remember(c.isDark, c.accentBlue) {
+        val glassRimBrush = remember(c.isDark, c.isAmoled, c.accentBlue) {
             Brush.verticalGradient(
                 colors = if (c.isDark) {
                     listOf(
-                        Color.White.copy(alpha = 0.24f),
-                        Color.White.copy(alpha = 0.07f),
+                        Color.White.copy(alpha = if (c.isAmoled) 0.20f else 0.24f),
+                        Color.White.copy(alpha = 0.06f),
                         Color.White.copy(alpha = 0.14f)
                     )
                 } else {
@@ -444,15 +594,11 @@ fun FloatingGlassNavCapsule(
                 }
             )
         }
-        val activePillBrush = remember(c.isDark) {
-            if (c.isDark) {
-                Brush.verticalGradient(
-                    colors = listOf(Color(0x32FFFFFF), Color(0x1AFFFFFF))
-                )
-            } else {
-                Brush.verticalGradient(
-                    colors = listOf(Color.White.copy(alpha = 0.96f), Color(0xFFE1EFFE))
-                )
+        val activePillBrush = remember(c.isDark, c.isAmoled) {
+            when {
+                c.isAmoled -> Brush.verticalGradient(colors = listOf(Color(0x28FFFFFF), Color(0x14FFFFFF)))
+                c.isDark -> Brush.verticalGradient(colors = listOf(Color(0x32FFFFFF), Color(0x1AFFFFFF)))
+                else -> Brush.verticalGradient(colors = listOf(Color.White.copy(alpha = 0.96f), Color(0xFFE1EFFE)))
             }
         }
         val activePillBorder = remember(c.isDark, c.accentTeal) {
@@ -465,20 +611,25 @@ fun FloatingGlassNavCapsule(
                 .widthIn(max = 368.dp)
                 .height(66.dp)
                 .onGloballyPositioned { capsuleOrigin.offset = it.positionInRoot() }
-                .shadow(
-                    elevation = if (c.isDark) 14.dp else 10.dp,
-                    shape = CircleShape,
-                    ambientColor = if (c.isDark) Color.Black.copy(alpha = 0.45f) else c.accentTeal.copy(alpha = 0.12f),
-                    spotColor = if (c.isDark) Color.Black.copy(alpha = 0.45f) else c.accentTeal.copy(alpha = 0.14f)
+                .then(
+                    if (!c.isDark) {
+                        Modifier.shadow(
+                            elevation = 10.dp,
+                            shape = CircleShape,
+                            ambientColor = c.accentTeal.copy(alpha = 0.12f),
+                            spotColor = c.accentTeal.copy(alpha = 0.14f)
+                        )
+                    } else Modifier
                 )
                 .clip(CircleShape)
                 .border(1.dp, glassRimBrush, CircleShape)
         ) {
-            // Isolated real-time frosted backdrop blur layer (zero recompositions during scroll/tab transitions)
+            // Isolated real-time frosted backdrop blur layer bounded tightly to capsule rect for zero scroll stutter
             if (canHardwareBlur && glassBlurEffect != null && backdropLayer != null && backdropOrigin != null) {
                 Box(
                     modifier = Modifier
                         .matchParentSize()
+                        .clipToBounds()
                         .graphicsLayer { renderEffect = glassBlurEffect }
                         .drawBehind {
                             val dx = backdropOrigin.offset.x - capsuleOrigin.offset.x
@@ -498,95 +649,103 @@ fun FloatingGlassNavCapsule(
                     .background(glassSheenBrush)
             )
 
-            BoxWithConstraints(
+            Row(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(5.dp)
+                    .drawBehind {
+                        val slotW = size.width / tabs.size.toFloat()
+                        val glideX = slotW * animatedTabIndex.value
+                        val radius = size.height * 0.5f
+                        val corner = androidx.compose.ui.geometry.CornerRadius(radius, radius)
+                        val tl = Offset(glideX, 0f)
+                        val sz = androidx.compose.ui.geometry.Size(slotW, size.height)
+                        drawRoundRect(
+                            brush = activePillBrush,
+                            topLeft = tl,
+                            size = sz,
+                            cornerRadius = corner
+                        )
+                        drawRoundRect(
+                            color = activePillBorder,
+                            topLeft = tl,
+                            size = sz,
+                            cornerRadius = corner,
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 0.75.dp.toPx())
+                        )
+                    }
             ) {
-                val slotWidth = maxWidth / tabs.size
-                val pillOffset by animateDpAsState(
-                    targetValue = slotWidth * activeIdx,
-                    animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium),
-                    label = "navPillOffset"
-                )
-
-                // Frosted gliding active lens indicator
-                Box(
-                    modifier = Modifier
-                        .offset(x = pillOffset)
-                        .width(slotWidth)
-                        .fillMaxHeight()
-                        .clip(CircleShape)
-                        .background(activePillBrush)
-                        .border(0.75.dp, activePillBorder, CircleShape)
-                )
-
-                Row(modifier = Modifier.fillMaxSize()) {
-                    tabs.forEach { tab ->
-                        val selected = tab == activeTab
-                        val iconScale by animateFloatAsState(
-                            targetValue = if (selected) 1.07f else 0.96f,
-                            animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
-                            label = "navIconScale"
-                        )
-                        val icon = when (tab) {
-                            NavTab.HOME -> if (selected) Icons.Rounded.Home else Icons.Outlined.Home
-                            NavTab.ANALYTICS -> if (selected) Icons.Rounded.Analytics else Icons.Outlined.Analytics
-                            NavTab.APPS -> if (selected) Icons.Rounded.GridView else Icons.Outlined.GridView
-                            NavTab.SETTINGS -> if (selected) Icons.Rounded.Settings else Icons.Outlined.Settings
-                        }
-                        val itemTint by animateColorAsState(
-                            targetValue = if (selected) c.accentTeal else c.textSecondary,
-                            animationSpec = tween(140),
-                            label = "navItemTint"
-                        )
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .clip(CircleShape)
-                                .testTag("nav_tab_${tab.name.lowercase()}")
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null,
-                                    onClick = {
-                                        if (!selected) {
-                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            onSelectTab(tab)
-                                        }
+                tabs.forEach { tab ->
+                    val selected = tab == activeTab
+                    val interaction = remember { MutableInteractionSource() }
+                    val pressed by interaction.collectIsPressedAsState()
+                    val itemScaleState = animateFloatAsState(
+                        targetValue = when {
+                            pressed -> 0.89f
+                            selected -> 1.07f
+                            else -> 0.96f
+                        },
+                        animationSpec = spring(dampingRatio = 0.56f, stiffness = 480f),
+                        label = "navIconScale"
+                    )
+                    val icon = when (tab) {
+                        NavTab.HOME -> if (selected) Icons.Rounded.Home else Icons.Outlined.Home
+                        NavTab.ANALYTICS -> if (selected) Icons.Rounded.Analytics else Icons.Outlined.Analytics
+                        NavTab.APPS -> if (selected) Icons.Rounded.GridView else Icons.Outlined.GridView
+                        NavTab.SETTINGS -> if (selected) Icons.Rounded.Settings else Icons.Outlined.Settings
+                    }
+                    val itemTint by animateColorAsState(
+                        targetValue = if (selected) c.accentTeal else c.textSecondary,
+                        animationSpec = tween(140),
+                        label = "navItemTint"
+                    )
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(CircleShape)
+                            .testTag("nav_tab_${tab.name.lowercase()}")
+                            .clickable(
+                                interactionSource = interaction,
+                                indication = null,
+                                onClick = {
+                                    if (!selected) {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onSelectTab(tab)
                                     }
-                                ),
-                            contentAlignment = Alignment.Center
+                                }
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                            modifier = Modifier
+                                .padding(horizontal = 4.dp)
+                                .graphicsLayer {
+                                    val s = itemScaleState.value
+                                    scaleX = s
+                                    scaleY = s
+                                }
                         ) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center,
-                                modifier = Modifier.padding(horizontal = 4.dp)
-                            ) {
-                                Icon(
-                                    imageVector = icon,
-                                    contentDescription = tab.label,
-                                    tint = itemTint,
-                                    modifier = Modifier
-                                        .size(22.dp)
-                                        .graphicsLayer {
-                                            scaleX = iconScale
-                                            scaleY = iconScale
-                                        }
-                                )
-                                Spacer(Modifier.height(2.dp))
-                                Text(
-                                    text = tab.label,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 10.5.sp,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                                    ),
-                                    color = itemTint,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = tab.label,
+                                tint = itemTint,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = tab.label,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 10.5.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                ),
+                                color = itemTint,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }
@@ -729,7 +888,7 @@ fun RoastBannerCard(
     }
 }
 
-/** One UI Pill Filter Chip with >= 48.dp touch target. */
+/** One UI Pill Filter Chip with >= 48.dp touch target and spring selection pop. */
 @Composable
 fun OneUiFilterChip(
     label: String,
@@ -739,29 +898,50 @@ fun OneUiFilterChip(
     testTag: String = ""
 ) {
     val c = RewindTheme.colors
-    val haptics = LocalHapticFeedback.current
+    val textColor by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.onPrimary else c.textSecondary,
+        animationSpec = tween(180),
+        label = "chipTextColor"
+    )
+    val bgColor by animateColorAsState(
+        targetValue = if (selected) c.accentTeal else c.surfaceMuted,
+        animationSpec = tween(180),
+        label = "chipBgColor"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) c.accentBlue.copy(alpha = 0.45f) else c.border,
+        animationSpec = tween(180),
+        label = "chipBorderColor"
+    )
+    val selectScale = animateFloatAsState(
+        targetValue = if (selected) 1.03f else 1f,
+        animationSpec = spring(dampingRatio = 0.58f, stiffness = 460f),
+        label = "chipSelectScale"
+    )
     Box(
         modifier = modifier
             .minimumInteractiveComponentSize()
+            .graphicsLayer {
+                val s = selectScale.value
+                scaleX = s
+                scaleY = s
+            }
             .then(if (testTag.isNotBlank()) Modifier.testTag(testTag) else Modifier)
             .clip(CircleShape)
+            .background(bgColor)
             .then(
                 if (selected) Modifier.background(Brush.linearGradient(listOf(c.accentTeal, c.accentBlue)))
                 else Modifier
-                    .background(c.surfaceMuted)
-                    .border(1.dp, c.border, CircleShape)
             )
-            .clickable {
-                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onClick()
-            }
+            .border(1.dp, borderColor, CircleShape)
+            .bouncyClickable(pressedScale = 0.92f, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 9.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
-            color = if (selected) Color.White else c.textSecondary,
+            color = textColor,
             maxLines = 1
         )
     }

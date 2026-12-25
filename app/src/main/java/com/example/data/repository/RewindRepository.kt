@@ -174,50 +174,19 @@ class RewindRepository(
             appMetaDao.upsertAll(changedApps)
         }
 
-        val existingUsageMap = usageDao.getDailyUsage("LIVE")
-            .associateBy { it.dateKey to it.packageName }
-
         val reconciledUsage = payload.dailyUsage.map { u ->
-            val prev = existingUsageMap[u.dateKey to u.packageName]
-            if (prev == null) {
-                DailyUsageEntity(
-                    dateKey = u.dateKey,
-                    packageName = u.packageName,
-                    source = "LIVE",
-                    minutes = u.minutes,
-                    openCount = u.openCount,
-                    updatedAt = now,
-                    archivedMinutes = 0,
-                    archivedOpens = 0,
-                    lastProviderMinutes = u.minutes,
-                    lastProviderOpens = u.openCount
-                )
-            } else {
-                val (archivedMin, totalMin, lastProvMin) = if (u.minutes >= prev.lastProviderMinutes) {
-                    Triple(prev.archivedMinutes, prev.archivedMinutes + u.minutes, u.minutes)
-                } else {
-                    val newArchived = prev.archivedMinutes + prev.lastProviderMinutes
-                    Triple(newArchived, newArchived + u.minutes, u.minutes)
-                }
-                val (archivedOp, totalOp, lastProvOp) = if (u.openCount >= prev.lastProviderOpens) {
-                    Triple(prev.archivedOpens, prev.archivedOpens + u.openCount, u.openCount)
-                } else {
-                    val newArchivedOp = prev.archivedOpens + prev.lastProviderOpens
-                    Triple(newArchivedOp, newArchivedOp + u.openCount, u.openCount)
-                }
-                DailyUsageEntity(
-                    dateKey = u.dateKey,
-                    packageName = u.packageName,
-                    source = "LIVE",
-                    minutes = totalMin,
-                    openCount = totalOp,
-                    updatedAt = now,
-                    archivedMinutes = archivedMin,
-                    archivedOpens = archivedOp,
-                    lastProviderMinutes = lastProvMin,
-                    lastProviderOpens = lastProvOp
-                )
-            }
+            DailyUsageEntity(
+                dateKey = u.dateKey,
+                packageName = u.packageName,
+                source = "LIVE",
+                minutes = u.minutes,
+                openCount = u.openCount,
+                updatedAt = now,
+                archivedMinutes = 0,
+                archivedOpens = 0,
+                lastProviderMinutes = u.minutes,
+                lastProviderOpens = u.openCount
+            )
         }
         usageDao.upsertSnapshot(
             dailyUsage = reconciledUsage,

@@ -59,16 +59,32 @@ private val DarkColorScheme = darkColorScheme(
     error = DarkExtraColors.wasted
 )
 
+private val AmoledColorScheme = darkColorScheme(
+    primary = AmoledExtraColors.accentTeal,
+    secondary = AmoledExtraColors.accentBlue,
+    background = AmoledBg,
+    surface = AmoledSurfaceSolid,
+    surfaceVariant = AmoledSurfaceMuted,
+    onPrimary = Color(0xFF000000),
+    onSecondary = Color(0xFF000000),
+    onBackground = AmoledTextPrimary,
+    onSurface = AmoledTextPrimary,
+    onSurfaceVariant = AmoledTextSecondary,
+    outline = AmoledBorder,
+    error = AmoledExtraColors.wasted
+)
+
 @Composable
 fun RewindTheme(
     themePreference: ThemePreference = ThemePreference.SYSTEM,
     content: @Composable () -> Unit
 ) {
     val systemDark = isSystemInDarkTheme()
+    val useAmoled = themePreference == ThemePreference.AMOLED
     val useDark = when (themePreference) {
         ThemePreference.SYSTEM -> systemDark
         ThemePreference.LIGHT -> false
-        ThemePreference.DARK -> true
+        ThemePreference.DARK, ThemePreference.AMOLED -> true
     }
 
     val context = LocalContext.current
@@ -83,8 +99,16 @@ fun RewindTheme(
         }.getOrDefault(false)
     }
 
-    val extras = if (useDark) DarkExtraColors else LightExtraColors
-    val colorScheme = if (useDark) DarkColorScheme else LightColorScheme
+    val extras = when {
+        useAmoled -> AmoledExtraColors
+        useDark -> DarkExtraColors
+        else -> LightExtraColors
+    }
+    val colorScheme = when {
+        useAmoled -> AmoledColorScheme
+        useDark -> DarkColorScheme
+        else -> LightColorScheme
+    }
 
     val view = LocalView.current
     if (!view.isInEditMode) {

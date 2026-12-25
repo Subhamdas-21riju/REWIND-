@@ -1,9 +1,12 @@
 package com.example.ui.screens
 
 import android.graphics.Bitmap
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,16 +20,17 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -36,7 +40,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,6 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -60,6 +64,7 @@ import com.example.ui.components.AppBadgeIcon
 import com.example.ui.components.OneUiCard
 import com.example.ui.components.OneUiFilterChip
 import com.example.ui.components.StaggeredEntrance
+import com.example.ui.components.bouncyClickable
 import com.example.ui.components.rememberAppIcon
 import com.example.ui.theme.RewindTheme
 import kotlin.math.roundToInt
@@ -76,7 +81,8 @@ fun AppsScreen(
     onUpdateAppCategory: (String, AppCategory) -> Unit,
     onUpdateAppLimit: (String, Int) -> Unit,
     onToggleAppPin: (String, Boolean) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    listState: LazyListState = rememberLazyListState()
 ) {
     val c = RewindTheme.colors
     val haptics = LocalHapticFeedback.current
@@ -104,9 +110,9 @@ fun AppsScreen(
     }
 
     LazyColumn(
+        state = listState,
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 106.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        contentPadding = PaddingValues(bottom = 106.dp)
     ) {
         // Live Search Bar
         item(key = "apps_search") {
@@ -126,6 +132,7 @@ fun AppsScreen(
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .padding(bottom = 10.dp)
                         .testTag("apps_search_input")
                 )
             }
@@ -137,6 +144,7 @@ fun AppsScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .padding(bottom = 10.dp)
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -152,7 +160,9 @@ fun AppsScreen(
         item(key = "apps_summary_tiles") {
             StaggeredEntrance(2) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     CategorySummaryTile(
@@ -202,7 +212,7 @@ fun AppsScreen(
         // Floating Capsule Controls Panel when Floating Capsule chip is selected
         if (filterMode == AppsFilterMode.CAPSULE) {
             item(key = "apps_capsule_controls") {
-                OneUiCard {
+                OneUiCard(modifier = Modifier.padding(bottom = 10.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -215,7 +225,10 @@ fun AppsScreen(
                         Switch(
                             checked = state.preferences.capsuleEnabled,
                             onCheckedChange = onToggleCapsule,
-                            colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = c.accentTeal)
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                                checkedTrackColor = c.accentTeal
+                            )
                         )
                     }
                 }
@@ -238,38 +251,37 @@ fun AppsScreen(
         } else {
             itemsIndexed(
                 items = filteredEntries,
-                key = { _, entry -> entry.app.packageName }
+                key = { _, entry -> entry.app.packageName },
+                contentType = { _, _ -> if (filterMode == AppsFilterMode.CAPSULE) "capsule_row" else "app_row" }
             ) { idx, entry ->
                 val bmp = rememberAppIcon(entry.app.packageName, loadIcon, getCachedIcon)
-                val rowShape = when {
-                    filteredEntries.size == 1 -> RoundedCornerShape(24.dp)
-                    idx == 0 -> RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomStart = 12.dp, bottomEnd = 12.dp)
-                    idx == filteredEntries.lastIndex -> RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp, bottomStart = 24.dp, bottomEnd = 24.dp)
-                    else -> RoundedCornerShape(14.dp)
-                }
 
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(rowShape)
-                        .background(c.surfaceGlass)
-                        .border(1.dp, c.border, rowShape)
-                ) {
+                Column(modifier = Modifier.fillMaxWidth().animateItem()) {
                     if (filterMode == AppsFilterMode.CAPSULE) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 10.dp)
+                                .padding(horizontal = 4.dp, vertical = 10.dp)
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                AppBadgeIcon(app = entry.app, iconBitmap = bmp, size = 38.dp)
+                                AppBadgeIcon(app = entry.app, iconBitmap = bmp, size = 40.dp)
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(entry.app.appName, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = c.textPrimary)
-                                    Text("Today: ${DurationFormatter.formatMinutes(entry.minutes)}", style = MaterialTheme.typography.labelSmall, color = c.textSecondary)
+                                    Text(
+                                        text = entry.app.appName,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = c.textPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "Today: ${DurationFormatter.formatMinutes(entry.minutes)}",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                        color = c.textSecondary
+                                    )
                                 }
                                 TextButton(onClick = { onToggleAppPin(entry.app.packageName, false) }) {
                                     Text("Unpin", color = c.wasted)
@@ -288,22 +300,21 @@ fun AppsScreen(
                             AppCategory.WASTED -> c.wasted to c.wastedBg
                             AppCategory.NEUTRAL -> c.neutral to c.neutralBg
                         }
-                        val nextCat = when (entry.app.category) {
-                            AppCategory.NEUTRAL -> AppCategory.WASTED
-                            AppCategory.WASTED -> AppCategory.PRODUCTIVE
-                            AppCategory.PRODUCTIVE -> AppCategory.NEUTRAL
-                        }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
                                 .testTag("app_row_${entry.app.appName.lowercase().replace(" ", "_")}")
-                                .clickable { onOpenAppDetail(entry.app.packageName) }
-                                .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                                .bouncyClickable(pressedScale = 0.980f) { onOpenAppDetail(entry.app.packageName) }
+                                .padding(horizontal = 4.dp, vertical = 11.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            AppBadgeIcon(app = entry.app, iconBitmap = bmp, size = 38.dp)
-                            Column(modifier = Modifier.weight(1f)) {
+                            AppBadgeIcon(app = entry.app, iconBitmap = bmp, size = 40.dp)
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
                                 Text(
                                     text = entry.app.appName,
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
@@ -311,51 +322,50 @@ fun AppsScreen(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                Text(
-                                    text = DurationFormatter.formatMinutes(entry.minutes),
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontFeatureSettings = "tnum"
-                                    ),
-                                    color = if (entry.app.category == AppCategory.WASTED) c.wasted else c.textSecondary
-                                )
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .clip(CircleShape)
-                                    .background(catBg)
-                                    .clickable {
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        onUpdateAppCategory(entry.app.packageName, nextCat)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(catBg)
+                                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = entry.app.category.label,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontSize = 10.5.sp,
+                                                fontWeight = FontWeight.SemiBold
+                                            ),
+                                            color = catText,
+                                            maxLines = 1
+                                        )
                                     }
-                                    .padding(horizontal = 10.dp, vertical = 5.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = entry.app.category.label,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold
-                                    ),
-                                    color = catText,
-                                    maxLines = 1
-                                )
-                            }
-                            IconButton(
-                                onClick = {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onToggleAppPin(entry.app.packageName, !entry.app.isPinnedToCapsule)
+                                    if (entry.app.isPinnedToCapsule) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Timer,
+                                            contentDescription = null,
+                                            tint = c.textTertiary,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                    }
                                 }
-                            ) {
-                                Icon(
-                                    imageVector = if (entry.app.isPinnedToCapsule) Icons.Rounded.Timer else Icons.Outlined.Timer,
-                                    contentDescription = if (entry.app.isPinnedToCapsule) "Unpin ${entry.app.appName} from Pop Timer Pill" else "Pin ${entry.app.appName} to Pop Timer Pill",
-                                    tint = if (entry.app.isPinnedToCapsule) c.accentTeal else c.textTertiary,
-                                    modifier = Modifier.size(20.dp)
-                                )
                             }
+                            Text(
+                                text = DurationFormatter.formatMinutes(entry.minutes),
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = if (entry.app.category == AppCategory.WASTED) c.wasted else c.textPrimary,
+                                maxLines = 1
+                            )
                         }
+                    }
+                    if (idx < filteredEntries.lastIndex) {
+                        HorizontalDivider(color = c.border)
                     }
                 }
             }
@@ -376,12 +386,32 @@ private fun CategorySummaryTile(
     modifier: Modifier = Modifier
 ) {
     val c = RewindTheme.colors
+    val bgColor by animateColorAsState(
+        targetValue = if (selected) activeBg else c.surfaceGlass,
+        animationSpec = tween(180),
+        label = "tileBg"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) dotColor else c.border,
+        animationSpec = tween(180),
+        label = "tileBorder"
+    )
+    val selectScale = animateFloatAsState(
+        targetValue = if (selected) 1.025f else 1f,
+        animationSpec = spring(dampingRatio = 0.58f, stiffness = 460f),
+        label = "tileScale"
+    )
     Column(
         modifier = modifier
+            .graphicsLayer {
+                val s = selectScale.value
+                scaleX = s
+                scaleY = s
+            }
             .clip(RoundedCornerShape(20.dp))
-            .background(if (selected) activeBg else c.surfaceGlass)
-            .border(1.dp, if (selected) dotColor else c.border, RoundedCornerShape(20.dp))
-            .clickable(onClick = onClick)
+            .background(bgColor)
+            .border(1.dp, borderColor, RoundedCornerShape(20.dp))
+            .bouncyClickable(pressedScale = 0.945f, withHaptics = false, onClick = onClick)
             .padding(horizontal = 11.dp, vertical = 12.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
