@@ -72,6 +72,13 @@ class RewindRepository(
         }
     }
 
+    val allHourlyByDateFlow: Flow<Map<String, List<HourlyBucket>>> = activeSourceFlow.flatMapLatest { source ->
+        usageDao.observeAllHourlyUsage(source).map { list ->
+            list.map { HourlyBucket(it.dateKey, it.hour, it.activeMinutes, it.dominantPackage) }
+                .groupBy { it.dateKey }
+        }
+    }
+
     val syncStatusFlow: Flow<SyncStatus> = combine(
         usageDao.observeTotalUsageRows(),
         syncQueueDao.observePendingCount(),
@@ -103,7 +110,8 @@ class RewindRepository(
 
     suspend fun ensureDemoSeeded() = withContext(Dispatchers.IO) {
         val existing = usageDao.getDailySummaries("DEMO")
-        if (existing.isEmpty()) {
+        val existingHourlyCount = usageDao.getAllHourlyUsage("DEMO").size
+        if (existing.isEmpty() || existingHourlyCount <= 24) {
             seedDemoData(forceReset = false)
         }
     }

@@ -31,9 +31,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -41,6 +44,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -52,12 +56,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -284,26 +291,52 @@ fun ScreenTimeDonutChart(
             }
         }
 
+        val innerMaxWidth = (chartSize - 56.dp).coerceAtLeast(60.dp)
         AnimatedContent(
             targetState = Triple(DurationFormatter.formatMinutes(centerValue), centerLabel, centerColor),
             transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(110)) },
             label = "donutCenter"
         ) { (txt, lbl, col) ->
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            val fittedSp = when {
+                chartSize < 135.dp -> when {
+                    txt.length >= 10 -> 10.5f
+                    txt.length >= 8 -> 11.5f
+                    txt.length >= 6 -> 12.5f
+                    else -> 13.5f
+                }
+                else -> when {
+                    txt.length >= 10 -> 12.0f
+                    txt.length >= 8 -> 13.0f
+                    else -> 15.0f
+                }
+            }
+            Column(
+                modifier = Modifier
+                    .widthIn(max = innerMaxWidth)
+                    .padding(horizontal = 3.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
                 Text(
                     text = txt,
                     style = MaterialTheme.typography.titleMedium.copy(
-                        fontSize = 15.sp,
+                        fontSize = fittedSp.sp,
+                        lineHeight = (fittedSp + 2f).sp,
                         fontWeight = FontWeight.ExtraBold,
                         fontFeatureSettings = "tnum"
                     ),
                     color = col,
-                    maxLines = 1
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = lbl,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = c.textSecondary
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = if (chartSize < 135.dp) 10.sp else 11.sp
+                    ),
+                    color = c.textSecondary,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
         }
@@ -673,77 +706,683 @@ private fun LegendDot(label: String, color: Color) {
     }
 }
 
-/** Daily/Weekly/Monthly Comparison Bar Chart (Total muted + Wasted overlay). */
+private data class VisibleBarFocus(
+    val weekLabel: String,
+    val startKey: String,
+    val endKey: String,
+    val focusKey: String
+)
+
+/** Horizontally swipeable Daily Usage Comparison Bar Chart across full history with live ISO week number (Wxx). */
 @Composable
 fun DailyComparisonBarChart(
     days: List<DayAggregate>,
+    headerTitle: String? = null,
+    onVisibleDateChanged: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val c = RewindTheme.colors
     val reduced = LocalReducedMotion.current
-    val slice = remember(days) { days.takeLast(14) }
-    val maxVal = remember(slice) { max(1, slice.maxOfOrNull { it.totalMinutes } ?: 1) }
+    val haptics = LocalHapticFeedback.current
+
+    if (days.isEmpty()) {
+        Column(modifier = modifier.fillMaxWidth()) {
+            if (headerTitle != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(headerTitle, style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
+                    Text("W1", style = MaterialTheme.typography.labelSmall, color = c.textTertiary)
+                }
+                Spacer(Modifier.height(10.dp))
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(110.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("No daily usage history recorded yet.", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+            }
+        }
+        return
+    }
+
+    val initialIdx = (days.size - 7).coerceAtLeast(0)
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialIdx)
+    var selectedDateKey by remember(days.lastOrNull()?.dateKey) { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(days.size) {
+        if (days.isNotEmpty() && listState.firstVisibleItemIndex == 0 && days.size > 7) {
+            listState.scrollToItem((days.size - 7).coerceAtLeast(0))
+        }
+    }
+
+    val maxVal = remember(days) { max(1, days.maxOfOrNull { it.totalMinutes } ?: 1) }
 
     var hasAnimated by rememberSaveable { mutableStateOf(false) }
     val anim = remember { Animatable(if (reduced || hasAnimated) 1f else 0f) }
     LaunchedEffect(reduced, hasAnimated) {
         if (reduced || hasAnimated) anim.snapTo(1f)
         else {
-            anim.snapTo(0.18f)
-            anim.animateTo(1f, spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMedium))
+            anim.snapTo(0.22f)
+            anim.animateTo(1f, spring(dampingRatio = 0.80f, stiffness = Spring.StiffnessMedium))
             hasAnimated = true
         }
     }
 
-    if (slice.isEmpty()) return
+    val visibleRange by remember(days, listState) {
+        derivedStateOf {
+            val items = listState.layoutInfo.visibleItemsInfo
+            if (items.isEmpty()) {
+                val first = days.getOrElse(initialIdx) { days.first() }
+                val last = days.last()
+                VisibleBarFocus(DateUtil.weekLabel(last.dateKey), first.dateKey, last.dateKey, last.dateKey)
+            } else {
+                val firstIdx = items.first().index.coerceIn(0, days.lastIndex)
+                val lastIdx = items.last().index.coerceIn(0, days.lastIndex)
+                val focusIdx = ((firstIdx + lastIdx + 1) / 2).coerceIn(0, days.lastIndex)
+                val focusKey = days[focusIdx].dateKey
+                VisibleBarFocus(
+                    DateUtil.weekLabel(focusKey),
+                    days[firstIdx].dateKey,
+                    days[lastIdx].dateKey,
+                    focusKey
+                )
+            }
+        }
+    }
+
+    LaunchedEffect(visibleRange.focusKey) {
+        onVisibleDateChanged(visibleRange.focusKey)
+    }
 
     val wastedBrush = remember(c.wasted) {
         Brush.verticalGradient(listOf(c.wasted, c.wasted.copy(alpha = 0.72f)))
     }
-    val totalBackdropBrush = remember(c.neutral) {
+    val totalBackdropBrush = remember(c.neutral, c.surfaceMuted) {
         Brush.verticalGradient(listOf(c.neutral.copy(alpha = 0.28f), c.neutral.copy(alpha = 0.14f)))
+    }
+    val barShape = remember { RoundedCornerShape(6.dp) }
+    val selectedDay = remember(days, selectedDateKey) {
+        selectedDateKey?.let { key -> days.firstOrNull { it.dateKey == key } }
     }
 
     Column(modifier = modifier.fillMaxWidth()) {
-        Canvas(
+        if (headerTitle != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(headerTitle, style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(c.surfaceMuted)
+                        .border(1.dp, c.border, CircleShape)
+                        .padding(horizontal = 9.dp, vertical = 3.dp)
+                ) {
+                    AnimatedContent(
+                        targetState = visibleRange.weekLabel,
+                        transitionSpec = {
+                            (fadeIn(tween(150)) + slideInVertically { it / 4 }) togetherWith fadeOut(tween(100))
+                        },
+                        label = "dailyWeekNumber"
+                    ) { weekLabel ->
+                        Text(
+                            text = weekLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = c.textSecondary,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+        }
+
+        LazyRow(
+            state = listState,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(116.dp)
+                .height(132.dp),
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
-            val slotW = size.width / slice.size.toFloat()
-            val barW = (slotW - 6.dp.toPx()).coerceAtLeast(4.dp.toPx())
-            val maxH = size.height - 6.dp.toPx()
-
-            slice.forEachIndexed { idx, d ->
-                val x = idx * slotW + (slotW - barW) / 2f
-                val totalH = max(4.dp.toPx(), (d.totalMinutes / maxVal.toFloat()) * maxH * anim.value)
-                val wastedH = ((d.wastedMinutes / maxVal.toFloat()) * maxH * anim.value).coerceAtLeast(0f)
-
-                drawRoundRect(
-                    brush = totalBackdropBrush,
-                    topLeft = Offset(x, size.height - totalH),
-                    size = Size(barW, totalH),
-                    cornerRadius = CornerRadius(5.dp.toPx(), 5.dp.toPx())
+            itemsIndexed(
+                items = days,
+                key = { _, d -> d.dateKey },
+                contentType = { _, _ -> "daily_bar" }
+            ) { idx, d ->
+                val isSelected = selectedDateKey == d.dateKey
+                val isToday = idx == days.lastIndex
+                val totalFrac = (d.totalMinutes / maxVal.toFloat()).coerceIn(0.04f, 1f) * anim.value
+                val wastedFrac = if (d.totalMinutes > 0) {
+                    (d.wastedMinutes / d.totalMinutes.toFloat()).coerceIn(0f, 1f)
+                } else 0f
+                val dayNum = DateUtil.dayOfMonth(d.dateKey)
+                val barScale by animateFloatAsState(
+                    targetValue = if (isSelected) 1.05f else 1f,
+                    animationSpec = spring(dampingRatio = 0.60f, stiffness = 460f),
+                    label = "dailyBarScale"
                 )
-                if (wastedH > 1f) {
-                    drawRoundRect(
-                        brush = wastedBrush,
-                        topLeft = Offset(x, size.height - wastedH),
-                        size = Size(barW, wastedH),
-                        cornerRadius = CornerRadius(5.dp.toPx(), 5.dp.toPx())
+
+                Column(
+                    modifier = Modifier
+                        .width(42.dp)
+                        .fillMaxHeight()
+                        .graphicsLayer {
+                            scaleX = barScale
+                            scaleY = barScale
+                        }
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                selectedDateKey = if (isSelected) null else d.dateKey
+                            }
+                        ),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Bottom
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .padding(horizontal = 3.dp),
+                        contentAlignment = Alignment.BottomCenter
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .fillMaxHeight(totalFrac)
+                                .clip(barShape)
+                                .background(totalBackdropBrush)
+                                .then(
+                                    if (isSelected) Modifier.border(1.5.dp, c.accentTeal, barShape)
+                                    else Modifier
+                                ),
+                            contentAlignment = Alignment.BottomCenter
+                        ) {
+                            if (wastedFrac > 0.01f) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .fillMaxHeight(wastedFrac)
+                                        .clip(barShape)
+                                        .background(wastedBrush)
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(5.dp))
+                    Text(
+                        text = if (dayNum == 1) "${DateUtil.monthShort(d.dateKey)} 1" else "$dayNum",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.sp,
+                            fontWeight = if (isSelected || isToday) FontWeight.Bold else FontWeight.Medium,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = when {
+                            isSelected -> c.accentTeal
+                            isToday -> c.textPrimary
+                            else -> c.textTertiary
+                        },
+                        maxLines = 1
                     )
                 }
             }
         }
+
         Spacer(Modifier.height(5.dp))
+        Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(c.border))
+        Spacer(Modifier.height(6.dp))
+
+        AnimatedContent(
+            targetState = selectedDay,
+            transitionSpec = { (fadeIn(tween(150)) + slideInVertically { it / 5 }) togetherWith fadeOut(tween(100)) },
+            label = "dailyComparisonFooter"
+        ) { sel ->
+            if (sel != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(c.surfaceMuted)
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = DateUtil.formatShortDate(sel.dateKey),
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = c.textPrimary
+                    )
+                    Text(
+                        text = "Total ${DurationFormatter.formatMinutes(sel.totalMinutes)}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        color = c.textSecondary
+                    )
+                    Text(
+                        text = "Wasted ${DurationFormatter.formatMinutes(sel.wastedMinutes)}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"),
+                        color = c.wasted
+                    )
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(DateUtil.formatShortDate(visibleRange.startKey), style = MaterialTheme.typography.labelSmall, color = c.textTertiary)
+                    Text("Total vs Wasted · Swipe", style = MaterialTheme.typography.labelSmall, color = c.textSecondary)
+                    Text(DateUtil.formatShortDate(visibleRange.endKey), style = MaterialTheme.typography.labelSmall, color = c.textTertiary)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Digital Wellbeing style 7x24 Weekly Hourly Activity Heatmap synced to the swiped week.
+ * - 7 rows (S M T W T F S on the right) x 24 hour columns (0, 6, 12, 18, 24(h))
+ * - Rounded pill ends on hours 0 and 23
+ * - 4-step Blue intensity ramp (0-15, 15-30, 30-45, 45-60) + muted 0m slots
+ * - Vertical dashed Peak line + Peak badge positioned dynamically at the week's peak hour
+ * - Tap any cell to inspect day, hour range, active minutes & dominant app
+ */
+@Composable
+fun WeeklyHourlyHeatmapCard(
+    weekDayKeys: List<String>, // Expected 7 dateKeys [Sun..Sat]
+    weekLabel: String,
+    hourlyByDate: Map<String, List<HourlyBucket>>,
+    appNameForPackage: (String) -> String,
+    modifier: Modifier = Modifier
+) {
+    val c = RewindTheme.colors
+    val haptics = LocalHapticFeedback.current
+    val dayLetters = remember { listOf("S", "M", "T", "W", "T", "F", "S") }
+
+    val safeKeys = remember(weekDayKeys) {
+        if (weekDayKeys.size == 7) weekDayKeys else DateUtil.weekDayKeysSundayFirst(DateUtil.todayKey())
+    }
+
+    // Build 7x24 lookup matrix
+    val matrix = remember(safeKeys, hourlyByDate) {
+        safeKeys.map { dk ->
+            val byHour = hourlyByDate[dk].orEmpty().associateBy { it.hour }
+            Array(24) { h -> byHour[h] ?: HourlyBucket(dk, h, 0, "") }
+        }
+    }
+
+    val peakHour = remember(matrix) {
+        val colSums = IntArray(24) { h -> matrix.sumOf { row -> row[h].activeMinutes } }
+        var bestH = 22
+        var bestSum = -1
+        for (h in 0..23) {
+            if (colSums[h] > bestSum) {
+                bestSum = colSums[h]
+                bestH = h
+            }
+        }
+        if (bestSum <= 0) 22 else bestH
+    }
+
+    var selectedCell by remember(safeKeys.firstOrNull()) { mutableStateOf<Pair<Int, Int>?>(null) }
+
+    val tierColors = remember(c.isDark) {
+        if (c.isDark) {
+            listOf(
+                Color(0xFF1D212B), // 0m idle
+                Color(0xFF1B355F), // 1-15m
+                Color(0xFF285AA8), // 15-30m
+                Color(0xFF3B82F6), // 30-45m
+                Color(0xFF60A5FA)  // 45-60m
+            )
+        } else {
+            listOf(
+                Color(0xFFF1F4F9), // 0m idle
+                Color(0xFFD6E6FF), // 1-15m
+                Color(0xFF8DB9FE), // 15-30m
+                Color(0xFF2E7CF6), // 30-45m
+                Color(0xFF0057E7)  // 45-60m
+            )
+        }
+    }
+
+    val animatedPeakHour by animateFloatAsState(
+        targetValue = peakHour.toFloat(),
+        animationSpec = spring(dampingRatio = 0.76f, stiffness = Spring.StiffnessMedium),
+        label = "peakHourGlide"
+    )
+
+    Column(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(DateUtil.formatShortDate(slice.first().dateKey), style = MaterialTheme.typography.labelSmall, color = c.textTertiary)
-            Text("Total vs Wasted", style = MaterialTheme.typography.labelSmall, color = c.textSecondary)
-            Text(DateUtil.formatShortDate(slice.last().dateKey), style = MaterialTheme.typography.labelSmall, color = c.textTertiary)
+            Column {
+                Text(
+                    text = "Daily screen time",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = c.textPrimary
+                )
+                Text(
+                    text = "Hourly rhythm · ${DateUtil.formatShortDate(safeKeys.first())} – ${DateUtil.formatShortDate(safeKeys.last())}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = c.textTertiary
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(c.accentSoft)
+                    .border(1.dp, c.accentTeal.copy(alpha = 0.28f), CircleShape)
+                    .padding(horizontal = 9.dp, vertical = 3.dp)
+            ) {
+                Text(
+                    text = weekLabel,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = c.accentTeal
+                )
+            }
         }
+
+        Spacer(Modifier.height(12.dp))
+
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val rightLabelWidth = 20.dp
+            val gridWidth = (maxWidth - rightLabelWidth).coerceAtLeast(180.dp)
+            val peakPillWidth = 46.dp
+            val colFrac = (animatedPeakHour + 0.5f) / 24f
+            val rawPeakX = (gridWidth * colFrac) - (peakPillWidth / 2f)
+            val clampedPeakX = rawPeakX.coerceIn(0.dp, (gridWidth - peakPillWidth).coerceAtLeast(0.dp))
+
+            Column(modifier = Modifier.fillMaxWidth()) {
+                // Floating Peak badge aligned over Peak hour column
+                Box(
+                    modifier = Modifier
+                        .width(gridWidth)
+                        .height(26.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .offset(x = clampedPeakX)
+                            .width(peakPillWidth)
+                            .height(23.dp)
+                            .shadow(
+                                elevation = if (c.isDark) 0.dp else 3.dp,
+                                shape = RoundedCornerShape(8.dp)
+                            )
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (c.isDark) Color(0xFF2B3140) else Color(0xFF9CA3AF))
+                            .border(0.75.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(8.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Peak",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = Color.White,
+                            maxLines = 1
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(6.dp))
+                Box(
+                    modifier = Modifier
+                        .width(gridWidth)
+                        .height(1.dp)
+                        .background(c.border)
+                )
+                Spacer(Modifier.height(9.dp))
+
+                // 7x24 Grid + Right Weekday Letters
+                val rowHeight = 14.dp
+                val rowSpacing = 11.dp
+                val totalGridHeight = (rowHeight * 7) + (rowSpacing * 6)
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val cellPath = remember { Path() }
+                    Canvas(
+                        modifier = Modifier
+                            .width(gridWidth)
+                            .height(totalGridHeight)
+                            .pointerInput(safeKeys, matrix) {
+                                detectTapGestures { offset ->
+                                    val cellW = size.width / 24f
+                                    val rowStepPx = (rowHeight + rowSpacing).toPx()
+                                    val col = (offset.x / cellW).toInt().coerceIn(0, 23)
+                                    val row = (offset.y / rowStepPx).toInt().coerceIn(0, 6)
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    val next = row to col
+                                    selectedCell = if (selectedCell == next) null else next
+                                }
+                            }
+                    ) {
+                        val gapX = 1.6.dp.toPx()
+                        val slotW = size.width / 24f
+                        val cellW = (slotW - gapX).coerceAtLeast(2f)
+                        val rowH = rowHeight.toPx()
+                        val rowStep = (rowHeight + rowSpacing).toPx()
+                        val smallRadius = CornerRadius(1.8.dp.toPx(), 1.8.dp.toPx())
+                        val endRadius = CornerRadius(rowH * 0.5f, rowH * 0.5f)
+                        val dashEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx()), 0f)
+
+                        // Vertical dashed Peak line behind/across all 7 rows
+                        val peakLineX = ((animatedPeakHour + 0.5f) / 24f) * size.width
+                        drawLine(
+                            color = c.textTertiary.copy(alpha = 0.45f),
+                            start = Offset(peakLineX, -6.dp.toPx()),
+                            end = Offset(peakLineX, size.height + 6.dp.toPx()),
+                            strokeWidth = 1.1.dp.toPx(),
+                            pathEffect = dashEffect
+                        )
+
+                        for (r in 0..6) {
+                            val top = r * rowStep
+                            val rowBuckets = matrix[r]
+                            for (h in 0..23) {
+                                val mins = rowBuckets[h].activeMinutes
+                                val color = when {
+                                    mins <= 0 -> tierColors[0]
+                                    mins <= 15 -> tierColors[1]
+                                    mins <= 30 -> tierColors[2]
+                                    mins <= 45 -> tierColors[3]
+                                    else -> tierColors[4]
+                                }
+                                val left = h * slotW + gapX * 0.5f
+                                val tl = if (h == 0) endRadius else smallRadius
+                                val bl = if (h == 0) endRadius else smallRadius
+                                val tr = if (h == 23) endRadius else smallRadius
+                                val br = if (h == 23) endRadius else smallRadius
+
+                                cellPath.reset()
+                                cellPath.addRoundRect(
+                                    RoundRect(
+                                        left = left,
+                                        top = top,
+                                        right = left + cellW,
+                                        bottom = top + rowH,
+                                        topLeftCornerRadius = tl,
+                                        topRightCornerRadius = tr,
+                                        bottomRightCornerRadius = br,
+                                        bottomLeftCornerRadius = bl
+                                    )
+                                )
+                                drawPath(path = cellPath, color = color)
+
+                                val isSel = selectedCell == (r to h)
+                                if (isSel) {
+                                    drawPath(
+                                        path = cellPath,
+                                        color = if (c.isDark) Color.White else Color(0xFF0D1726),
+                                        style = Stroke(width = 1.6.dp.toPx())
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Right-side weekday axis: S M T W T F S
+                    Column(
+                        modifier = Modifier
+                            .width(rightLabelWidth)
+                            .height(totalGridHeight),
+                        verticalArrangement = Arrangement.SpaceBetween,
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        dayLetters.forEachIndexed { r, letter ->
+                            val isRowSel = selectedCell?.first == r
+                            Box(
+                                modifier = Modifier.height(rowHeight),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = letter,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 11.sp,
+                                        fontWeight = if (isRowSel) FontWeight.ExtraBold else FontWeight.SemiBold
+                                    ),
+                                    color = if (isRowSel) c.accentTeal else c.textSecondary
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(9.dp))
+                Box(
+                    modifier = Modifier
+                        .width(gridWidth)
+                        .height(1.dp)
+                        .background(c.border)
+                )
+                Spacer(Modifier.height(6.dp))
+
+                // Bottom hour ticks: 0, 6, 12, 18, 24(h)
+                Row(
+                    modifier = Modifier.width(gridWidth + 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    listOf("0", "6", "12", "18", "24(h)").forEach { label ->
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = c.textSecondary
+                        )
+                    }
+                }
+            }
+        }
+
+        // Animated tap-to-inspect detail strip
+        AnimatedContent(
+            targetState = selectedCell,
+            transitionSpec = { (fadeIn(tween(150)) + slideInVertically { it / 5 }) togetherWith fadeOut(tween(100)) },
+            label = "heatmapCellInspect"
+        ) { sel ->
+            if (sel != null) {
+                val (rowIdx, hr) = sel
+                val dk = safeKeys[rowIdx]
+                val bucket = matrix[rowIdx][hr]
+                val topApp = if (bucket.dominantPackage.isNotBlank()) appNameForPackage(bucket.dominantPackage) else "Idle"
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 12.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(c.surfaceMuted)
+                        .border(1.dp, c.border, RoundedCornerShape(14.dp))
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "${DateUtil.weekdayShortName(dk)} (${DateUtil.formatShortDate(dk)}) · ${DateUtil.formatClockHour(hr)} · ${bucket.activeMinutes}m",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = c.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = if (bucket.activeMinutes > 0) "Top: $topApp" else "No activity",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = if (bucket.activeMinutes > 0) c.accentTeal else c.textTertiary,
+                        maxLines = 1
+                    )
+                }
+            } else {
+                Spacer(Modifier.height(10.dp))
+            }
+        }
+
+        Spacer(Modifier.height(6.dp))
+
+        // 4-step Blue Legend matching screenshot: 0 - 15, 15 - 30, 30 - 45, 45 - 60
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            HeatmapLegendItem("0 - 15", tierColors[1])
+            HeatmapLegendItem("15 - 30", tierColors[2])
+            HeatmapLegendItem("30 - 45", tierColors[3])
+            HeatmapLegendItem("45 - 60", tierColors[4])
+        }
+    }
+}
+
+@Composable
+private fun HeatmapLegendItem(label: String, color: Color) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(9.dp)
+                .clip(CircleShape)
+                .background(color)
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                fontFeatureSettings = "tnum"
+            ),
+            color = RewindTheme.colors.textSecondary,
+            maxLines = 1
+        )
     }
 }
 

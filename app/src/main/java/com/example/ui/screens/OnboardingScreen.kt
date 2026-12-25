@@ -70,10 +70,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -448,6 +450,15 @@ private fun SlideWelcomeOverview() {
                 drawRoundRect(c.neutral, Offset(w1 + gap, 0f), Size(w2, size.height), CornerRadius(size.height / 2f))
                 drawRoundRect(c.wasted, Offset(w1 + w2 + gap * 2, 0f), Size(w3, size.height), CornerRadius(size.height / 2f))
             }
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                FeatureMiniTag("Red Vanished Clock", Color(0xFFF07B78), Modifier.weight(1f))
+                FeatureMiniTag("7×24 Peak Grid", c.accentTeal, Modifier.weight(1f))
+                FeatureMiniTag("380d Offline", c.productive, Modifier.weight(1f))
+            }
             Spacer(Modifier.height(8.dp))
             Text(
                 text = "Tap any app anytime to reclassify it or pin a daily limit.",
@@ -455,6 +466,38 @@ private fun SlideWelcomeOverview() {
                 color = c.textSecondary
             )
         }
+    }
+}
+
+@Composable
+private fun FeatureMiniTag(
+    text: String,
+    dotColor: Color,
+    modifier: Modifier = Modifier
+) {
+    val c = RewindTheme.colors
+    Row(
+        modifier = modifier
+            .clip(CircleShape)
+            .background(c.surfaceMuted)
+            .border(1.dp, c.border, CircleShape)
+            .padding(horizontal = 8.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .size(6.dp)
+                .clip(CircleShape)
+                .background(dotColor)
+        )
+        Spacer(Modifier.width(5.dp))
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Bold),
+            color = c.textPrimary,
+            maxLines = 1
+        )
     }
 }
 
@@ -610,6 +653,26 @@ private fun SlidePopTimerShowcase() {
 @Composable
 private fun SlideTrendsAndWrappedShowcase() {
     val c = RewindTheme.colors
+    val heatmapRamp = remember(c.isDark) {
+        if (c.isDark) {
+            listOf(
+                Color(0xFF1D212B),
+                Color(0xFF1B355F),
+                Color(0xFF285AA8),
+                Color(0xFF3B82F6),
+                Color(0xFF60A5FA)
+            )
+        } else {
+            listOf(
+                Color(0xFFF1F4F9),
+                Color(0xFFD6E6FF),
+                Color(0xFF8DB9FE),
+                Color(0xFF2E7CF6),
+                Color(0xFF0057E7)
+            )
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -622,30 +685,30 @@ private fun SlideTrendsAndWrappedShowcase() {
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Icon(Icons.Rounded.AutoGraph, contentDescription = null, tint = c.accentTeal, modifier = Modifier.size(19.dp))
-                Text("TRENDS & REWIND WRAPPED", style = MaterialTheme.typography.labelMedium, color = c.accentTeal)
+                Text("ANALYTICS, HEATMAP & WRAPPED", style = MaterialTheme.typography.labelMedium, color = c.accentTeal)
             }
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "Spot your leaks.\nCelebrate wins.",
+                text = "Spot your leaks.\nSee every peak hour.",
                 style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
                 color = c.textPrimary
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                text = "Compare wasted hours week-over-week, inspect 12-month curves, and unlock monthly & annual Wrapped stories after 30 days.",
+                text = "Track Time You Vanished in red, swipe weekly comparisons, inspect your 7×24 hourly rhythm with Peak hour detection, and unlock Monthly & Annual Wrapped.",
                 style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
                 color = c.textSecondary
             )
 
             Spacer(Modifier.height(14.dp))
 
-            // Week-over-week & Sparkline teaser card
+            // 7x24 Hourly Activity Heatmap Preview Card
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(20.dp))
-                    .background(Color(0xFF14161B))
-                    .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(20.dp))
+                    .background(c.surfaceMuted)
+                    .border(1.dp, c.border, RoundedCornerShape(20.dp))
                     .padding(14.dp)
             ) {
                 Row(
@@ -654,41 +717,139 @@ private fun SlideTrendsAndWrappedShowcase() {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "WEEKLY WASTED TREND",
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, letterSpacing = 0.7.sp),
-                        color = Color.White.copy(alpha = 0.65f)
+                        text = "WEEKLY HOURLY RHYTHM",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, letterSpacing = 0.7.sp, fontWeight = FontWeight.Bold),
+                        color = c.textSecondary
                     )
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(Color(0x283CC2B2))
-                            .padding(horizontal = 8.dp, vertical = 3.dp)
-                    ) {
-                        Text(
-                            text = "↓ 18% vs last wk",
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
-                            color = Color(0xFF3CC2B2)
-                        )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(c.accentSoft)
+                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = "W52",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                                color = c.accentTeal
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(if (c.isDark) Color(0xFF2B3140) else Color(0xFF9CA3AF))
+                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = "Peak",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                                color = Color.White
+                            )
+                        }
                     }
                 }
                 Spacer(Modifier.height(10.dp))
-                Canvas(modifier = Modifier.fillMaxWidth().height(54.dp)) {
-                    val pts = listOf(0.82f, 0.74f, 0.78f, 0.56f, 0.44f, 0.36f, 0.28f)
-                    val path = Path()
-                    val step = size.width / (pts.size - 1)
-                    pts.forEachIndexed { i, v ->
-                        val x = i * step
-                        val y = size.height * (1f - v)
-                        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-                    }
-                    drawPath(
-                        path = path,
-                        color = Color(0xFF22C58B),
-                        style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                val sampleGrid = remember {
+                    listOf(
+                        intArrayOf(4, 3, 2, 0, 0, 0, 1, 2, 3, 2, 4, 4, 3, 4, 3, 2, 1, 2, 3, 4, 4, 3, 4, 4),
+                        intArrayOf(3, 1, 0, 0, 0, 0, 0, 1, 3, 3, 4, 3, 2, 3, 4, 4, 3, 4, 4, 3, 4, 4, 4, 3),
+                        intArrayOf(2, 2, 0, 0, 0, 0, 1, 1, 2, 3, 2, 4, 3, 3, 2, 1, 3, 4, 4, 4, 3, 4, 4, 2),
+                        intArrayOf(4, 3, 1, 0, 0, 0, 0, 2, 3, 4, 2, 2, 3, 2, 3, 4, 3, 4, 4, 4, 3, 3, 4, 3)
                     )
-                    val lastX = (pts.size - 1) * step
-                    val lastY = size.height * (1f - pts.last())
-                    drawCircle(Color(0xFF22C58B), 4.5.dp.toPx(), Offset(lastX, lastY))
+                }
+                val cellPath = remember { Path() }
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp)
+                ) {
+                    val gapX = 1.6.dp.toPx()
+                    val slotW = size.width / 24f
+                    val cellW = (slotW - gapX).coerceAtLeast(2f)
+                    val rowH = 8.dp.toPx()
+                    val rowStep = 13.dp.toPx()
+                    val smallR = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx())
+                    val endR = CornerRadius(rowH * 0.5f, rowH * 0.5f)
+                    val dash = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()), 0f)
+                    val peakX = (22.5f / 24f) * size.width
+                    drawLine(
+                        color = c.textTertiary.copy(alpha = 0.45f),
+                        start = Offset(peakX, 0f),
+                        end = Offset(peakX, size.height),
+                        strokeWidth = 1.dp.toPx(),
+                        pathEffect = dash
+                    )
+                    for (r in 0..3) {
+                        val top = r * rowStep + 2.dp.toPx()
+                        for (h in 0..23) {
+                            val lvl = sampleGrid[r][h]
+                            val left = h * slotW + gapX * 0.5f
+                            val tl = if (h == 0) endR else smallR
+                            val tr = if (h == 23) endR else smallR
+                            cellPath.reset()
+                            cellPath.addRoundRect(
+                                RoundRect(
+                                    left = left,
+                                    top = top,
+                                    right = left + cellW,
+                                    bottom = top + rowH,
+                                    topLeftCornerRadius = tl,
+                                    topRightCornerRadius = tr,
+                                    bottomRightCornerRadius = tr,
+                                    bottomLeftCornerRadius = tl
+                                )
+                            )
+                            drawPath(path = cellPath, color = heatmapRamp[lvl])
+                        }
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    listOf("0", "6", "12", "18", "24(h)").forEach {
+                        Text(it, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp), color = c.textTertiary)
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            // Time You Vanished red spotlight strip
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Color(0xFF14161B))
+                    .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(18.dp))
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text(
+                        text = "TIME YOU VANISHED · WEEK",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, letterSpacing = 0.7.sp),
+                        color = Color.White.copy(alpha = 0.65f)
+                    )
+                    Text(
+                        text = "1 day, 17 hrs, 28 min",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold, fontFeatureSettings = "tnum"),
+                        color = Color(0xFFF07B78)
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(Color(0x283CC2B2))
+                        .padding(horizontal = 9.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = "↓ 18% vs last wk",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                        color = Color(0xFF3CC2B2)
+                    )
                 }
             }
 

@@ -104,5 +104,47 @@ object DateUtil {
         return dow == Calendar.SATURDAY || dow == Calendar.SUNDAY
     }
 
+    /** Returns ISO week-of-year label such as "W25" or "W52". */
+    fun weekLabel(dateKey: String): String {
+        val parsed = runCatching { keyFormat.parse(dateKey) }.getOrNull() ?: return "W1"
+        val cal = Calendar.getInstance(Locale.US).apply {
+            firstDayOfWeek = Calendar.MONDAY
+            minimalDaysInFirstWeek = 4
+            time = parsed
+        }
+        return "W${cal.get(Calendar.WEEK_OF_YEAR)}"
+    }
+
+    /** Returns the 7 dateKeys [Sunday .. Saturday] for the calendar week containing [dateKey]. */
+    fun weekDayKeysSundayFirst(dateKey: String): List<String> {
+        val parsed = runCatching { keyFormat.parse(dateKey) }.getOrNull() ?: Date()
+        val cal = Calendar.getInstance(Locale.US).apply {
+            firstDayOfWeek = Calendar.SUNDAY
+            time = parsed
+        }
+        val offsetFromSunday = (cal.get(Calendar.DAY_OF_WEEK) - Calendar.SUNDAY + 7) % 7
+        cal.add(Calendar.DAY_OF_YEAR, -offsetFromSunday)
+        return List(7) { idx ->
+            val key = keyFormat.format(cal.time)
+            if (idx < 6) cal.add(Calendar.DAY_OF_YEAR, 1)
+            key
+        }
+    }
+
+    fun weekdayShortName(dateKey: String): String {
+        val parsed = runCatching { keyFormat.parse(dateKey) }.getOrNull() ?: return ""
+        return SimpleDateFormat("EEE", Locale.US).format(parsed)
+    }
+
+    fun formatClockHour(hour: Int): String {
+        val h = ((hour % 24) + 24) % 24
+        return when (h) {
+            0 -> "12 AM"
+            12 -> "12 PM"
+            in 1..11 -> "$h AM"
+            else -> "${h - 12} PM"
+        }
+    }
+
     fun formatKeyFromMillis(millis: Long): String = keyFormat.format(Date(millis))
 }

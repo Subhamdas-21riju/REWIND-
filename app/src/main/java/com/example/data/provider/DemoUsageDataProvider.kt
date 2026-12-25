@@ -133,24 +133,44 @@ class DemoUsageDataProvider : UsageDataProvider {
 
             dailySummaries.add(DailySummary(dateKey = dateKey, unlocks = unlocks, source = sourceId))
 
-            if (i == 0) {
-                val wSum = hourWeights.sum()
-                for (h in 0..23) {
-                    val activeMin = ((hourWeights[h] / wSum) * dayTotalMin).roundToInt()
-                    val dominant = when {
-                        h >= 21 -> if (h % 2 == 0) "com.netflix.mediaclient" else "com.instagram.android"
-                        h in 9..12 -> if (h % 2 == 0) "com.openai.chatgpt" else "com.android.chrome"
-                        else -> dominantCycle[h % dominantCycle.size]
+            val weekShift = (i / 7) % 4
+            val peakCenterHour = when (weekShift) {
+                0 -> 22
+                1 -> 21
+                2 -> 20
+                else -> 23
+            }
+            val wSum = hourWeights.sum()
+            for (h in 0..23) {
+                val isSleepingHour = h in 2..5
+                val sleepChance = if (isWeekend) 0.14f else 0.04f
+                val activeMin = if (isSleepingHour && rng.nextFloat() > sleepChance) {
+                    0
+                } else {
+                    val peakBoost = when {
+                        h == peakCenterHour -> 1.62f
+                        kotlin.math.abs(h - peakCenterHour) == 1 -> 1.28f
+                        else -> 1f
                     }
-                    hourlyBuckets.add(
-                        HourlyBucket(
-                            dateKey = dateKey,
-                            hour = h,
-                            activeMinutes = activeMin,
-                            dominantPackage = dominant
-                        )
-                    )
+                    val weekendMorningShift = if (isWeekend && h in 7..9) 0.65f else 1f
+                    val hourJitter = 0.55f + rng.nextFloat() * 0.95f
+                    val raw = ((hourWeights[h] / wSum) * dayTotalMin * peakBoost * weekendMorningShift * hourJitter).roundToInt()
+                    raw.coerceIn(0, 59)
                 }
+                val dominant = when {
+                    activeMin == 0 -> ""
+                    h >= 21 -> if ((h + i) % 2 == 0) "com.netflix.mediaclient" else "com.instagram.android"
+                    h in 9..12 -> if ((h + i) % 2 == 0) "com.openai.chatgpt" else "com.android.chrome"
+                    else -> dominantCycle[(h + i) % dominantCycle.size]
+                }
+                hourlyBuckets.add(
+                    HourlyBucket(
+                        dateKey = dateKey,
+                        hour = h,
+                        activeMinutes = activeMin,
+                        dominantPackage = dominant
+                    )
+                )
             }
         }
 

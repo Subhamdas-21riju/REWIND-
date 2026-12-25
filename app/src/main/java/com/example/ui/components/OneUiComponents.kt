@@ -464,7 +464,7 @@ fun RewindTopBar(
                     Icon(
                         imageVector = Icons.Rounded.Refresh,
                         contentDescription = null,
-                        tint = if (c.isDark) Color(0xFF0B0C0E) else Color.White,
+                        tint = Color.White,
                         modifier = Modifier
                             .size(21.dp)
                             .graphicsLayer {
@@ -596,13 +596,13 @@ fun FloatingGlassNavCapsule(
         }
         val activePillBrush = remember(c.isDark, c.isAmoled) {
             when {
-                c.isAmoled -> Brush.verticalGradient(colors = listOf(Color(0x28FFFFFF), Color(0x14FFFFFF)))
-                c.isDark -> Brush.verticalGradient(colors = listOf(Color(0x32FFFFFF), Color(0x1AFFFFFF)))
+                c.isAmoled -> Brush.verticalGradient(colors = listOf(Color(0x363B82F6), Color(0x1C3B82F6)))
+                c.isDark -> Brush.verticalGradient(colors = listOf(Color(0x3A3B82F6), Color(0x203B82F6)))
                 else -> Brush.verticalGradient(colors = listOf(Color.White.copy(alpha = 0.96f), Color(0xFFE1EFFE)))
             }
         }
         val activePillBorder = remember(c.isDark, c.accentTeal) {
-            if (c.isDark) Color.White.copy(alpha = 0.20f) else c.accentTeal.copy(alpha = 0.24f)
+            if (c.isDark) c.accentBlue.copy(alpha = 0.36f) else c.accentTeal.copy(alpha = 0.24f)
         }
 
         Box(

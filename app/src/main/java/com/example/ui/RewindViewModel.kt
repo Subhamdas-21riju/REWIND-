@@ -46,6 +46,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -81,6 +82,7 @@ data class RewindUiState(
     val regretSummary: RegretSummary = UsageAggregator.buildRegretSummary(emptyList(), emptyList(), emptyList(), emptyList()),
     val trend12Months: List<MonthlyTrendPoint> = emptyList(),
     val todayHourly: List<HourlyBucket> = emptyList(),
+    val hourlyByDate: Map<String, List<HourlyBucket>> = emptyMap(),
     val roastAlert: RoastAlert? = null,
     val syncStatus: SyncStatus = SyncStatus(),
     val selectedAppForSheet: AppMeta? = null,
@@ -124,9 +126,9 @@ class RewindViewModel(
         repository.appsFlow,
         repository.dailyUsageFlow,
         repository.dailySummariesFlow,
-        repository.todayHourlyFlow
-    ) { prefs, apps, usage, summaries, hourly ->
-        DataSnapshot(prefs, apps, usage, summaries, hourly)
+        repository.allHourlyByDateFlow
+    ) { prefs, apps, usage, summaries, hourlyByDate ->
+        DataSnapshot(prefs, apps, usage, summaries, hourlyByDate)
     }
 
     private val aggregatedDataFlow = combine(
@@ -242,7 +244,8 @@ class RewindViewModel(
             yearAggregate = agg.yearAgg,
             regretSummary = agg.regret,
             trend12Months = agg.trend,
-            todayHourly = data.hourly,
+            todayHourly = data.hourlyByDate[DateUtil.todayKey()].orEmpty(),
+            hourlyByDate = data.hourlyByDate,
             roastAlert = roast,
             syncStatus = sync,
             selectedAppForSheet = selectedApp,
@@ -268,6 +271,11 @@ class RewindViewModel(
         )
 
     init {
+        viewModelScope.launch {
+            if (repository.preferencesFlow.first().demoModeEnabled) {
+                repository.ensureDemoSeeded()
+            }
+        }
         refreshPermissions(forceFullSync = true)
     }
 
@@ -523,7 +531,7 @@ class RewindViewModel(
         val apps: List<AppMeta>,
         val usage: List<DailyAppUsage>,
         val summaries: List<DailySummary>,
-        val hourly: List<HourlyBucket>
+        val hourlyByDate: Map<String, List<HourlyBucket>>
     )
 
     private data class AggregatedSnapshot(

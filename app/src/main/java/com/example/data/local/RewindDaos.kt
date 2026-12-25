@@ -57,6 +57,9 @@ interface UsageDao {
     @Query("SELECT * FROM hourly_usage WHERE source = :source AND dateKey = :dateKey ORDER BY hour ASC")
     fun observeHourlyUsage(source: String, dateKey: String): Flow<List<HourlyUsageEntity>>
 
+    @Query("SELECT * FROM hourly_usage WHERE source = :source ORDER BY dateKey ASC, hour ASC")
+    fun observeAllHourlyUsage(source: String): Flow<List<HourlyUsageEntity>>
+
     @Query("SELECT * FROM hourly_usage WHERE source = :source")
     suspend fun getAllHourlyUsage(source: String): List<HourlyUsageEntity>
 

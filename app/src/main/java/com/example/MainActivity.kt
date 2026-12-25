@@ -188,6 +188,7 @@ class MainActivity : ComponentActivity() {
                                                 onToggleWrappedLockPreview = viewModel::toggleWrappedLockPreview,
                                                 onOpenWrapped = viewModel::openWrapped,
                                                 onOpenAppDetail = viewModel::openAppDetail,
+                                                onNavigateToApps = { viewModel.selectTab(NavTab.APPS) },
                                                 listState = analyticsListState
                                             )
                                             NavTab.APPS -> AppsScreen(

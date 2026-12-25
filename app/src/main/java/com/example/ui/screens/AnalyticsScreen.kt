@@ -80,6 +80,7 @@ import com.example.ui.components.GlidingSegmentedRow
 import com.example.ui.components.OneUiCard
 import com.example.ui.components.ScreenTimeDonutChart
 import com.example.ui.components.StaggeredEntrance
+import com.example.ui.components.WeeklyHourlyHeatmapCard
 import com.example.ui.components.YearlyTrendLineChart
 import com.example.ui.components.bouncyClickable
 import com.example.ui.components.rememberAppIcon
@@ -106,21 +107,32 @@ fun AnalyticsScreen(
     onToggleWrappedLockPreview: () -> Unit,
     onOpenWrapped: (isAnnual: Boolean) -> Unit,
     onOpenAppDetail: (String) -> Unit,
+    onNavigateToApps: () -> Unit = {},
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState()
 ) {
     val c = RewindTheme.colors
-    val haptics = LocalHapticFeedback.current
     var showMoreSheet by remember { mutableStateOf(false) }
-    var regretTab by remember { mutableStateOf("Year") }
     var donutFilter by remember { mutableStateOf<AppCategory?>(null) }
+    var focusedDailyBarDateKey by remember(state.allSortedDates.lastOrNull()) {
+        mutableStateOf(state.allSortedDates.lastOrNull() ?: DateUtil.todayKey())
+    }
+    val appsByPkg = remember(state.apps) { state.apps.associateBy { it.packageName } }
+    val syncedWeekKeys = remember(focusedDailyBarDateKey) { DateUtil.weekDayKeysSundayFirst(focusedDailyBarDateKey) }
+    val syncedWeekLabel = remember(focusedDailyBarDateKey) { DateUtil.weekLabel(focusedDailyBarDateKey) }
 
     val stats = state.analyticsAggregate
     val regret = state.regretSummary
     val wState = state.wrappedState
-    val isMoreActive = state.analyticsPreset in setOf(
-        DateRangePreset.QUARTER, DateRangePreset.YEAR, DateRangePreset.ALL, DateRangePreset.CUSTOM
-    )
+    val presetDisplayLabel = when (state.analyticsPreset) {
+        DateRangePreset.TODAY -> "Today"
+        DateRangePreset.WEEK -> "Week"
+        DateRangePreset.MONTH -> "Month"
+        DateRangePreset.QUARTER -> "90d"
+        DateRangePreset.YEAR -> "Year"
+        DateRangePreset.ALL -> "All Time"
+        DateRangePreset.CUSTOM -> "Custom"
+    }
     val moreLabel = when (state.analyticsPreset) {
         DateRangePreset.QUARTER -> "90d ▾"
         DateRangePreset.YEAR -> "Year ▾"
@@ -130,6 +142,7 @@ fun AnalyticsScreen(
     }
 
     val breakdownEntries = remember(stats.appEntries) { stats.appEntries.filter { it.minutes > 0 } }
+    val topBreakdownEntries = remember(breakdownEntries) { breakdownEntries.take(5) }
 
     LazyColumn(
         state = listState,
@@ -173,16 +186,10 @@ fun AnalyticsScreen(
             }
         }
 
-        // TIME YOU VANISHED — Dramatic Regret Calculator Hero Card
+        // TIME YOU VANISHED — Red Regret Calculator Hero Card Synced to Top Filter
         item(key = "analytics_regret_hero") {
             StaggeredEntrance(1) {
-            val activeRegretMinutes = when (regretTab) {
-                "Today" -> regret.todayWasted
-                "Week" -> regret.weekWasted
-                "Month" -> regret.monthWasted
-                "Lifetime" -> regret.lifetimeWasted
-                else -> regret.yearWasted
-            }
+            val activeRegretMinutes = stats.wastedMinutes
             val regretDays = activeRegretMinutes / 1440
 
             Column(
@@ -199,7 +206,7 @@ fun AnalyticsScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "TIME YOU VANISHED · ${regretTab.uppercase()}",
+                        text = "TIME YOU VANISHED · ${presetDisplayLabel.uppercase()}",
                         style = MaterialTheme.typography.labelMedium.copy(fontSize = 10.5.sp, letterSpacing = 0.8.sp),
                         color = Color.White.copy(alpha = 0.65f)
                     )
@@ -241,14 +248,14 @@ fun AnalyticsScreen(
                             fontSize = 26.sp,
                             fontFeatureSettings = "tnum"
                         ),
-                        color = Color.White
+                        color = Color(0xFFF07B78)
                     )
                 }
                 Spacer(Modifier.height(6.dp))
-                val wowSubtext = if (regret.previousWeekWasted > 0) {
+                val wowSubtext = if (state.analyticsPreset == DateRangePreset.WEEK && regret.previousWeekWasted > 0) {
                     "7d wasted: ${DurationFormatter.formatMinutes(regret.weekWasted)} vs ${DurationFormatter.formatMinutes(regret.previousWeekWasted)} prior week."
                 } else {
-                    if (regretDays >= 1) "That's $regretDays full day${if (regretDays == 1) "" else "s"} of your life. What exactly did you get in return?"
+                    if (regretDays >= 1) "That's $regretDays full day${if (regretDays == 1) "" else "s"} lost in this view. What did you get in return?"
                     else "Keep an eye on the clock—small daily leaks compound into weeks per year."
                 }
                 Text(
@@ -256,38 +263,22 @@ fun AnalyticsScreen(
                     style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
                     color = Color.White.copy(alpha = 0.80f)
                 )
-                Spacer(Modifier.height(12.dp))
 
-                // Switchable Timeframe Row with Gliding Pill
-                val regretTabs = remember { listOf("Today", "Week", "Month", "Year", "Lifetime") }
-                GlidingSegmentedRow(
-                    items = listOf("Today", "Week", "Month", "Year", "All"),
-                    selectedIndex = regretTabs.indexOf(regretTab).coerceAtLeast(0),
-                    onSelect = { regretTab = regretTabs[it] },
-                    containerColor = Color.White.copy(alpha = 0.10f),
-                    borderColor = Color.White.copy(alpha = 0.14f),
-                    indicatorColor = Color.White,
-                    selectedTextColor = Color(0xFF14171C),
-                    unselectedTextColor = Color.White.copy(alpha = 0.86f),
-                    verticalPadding = 6.dp,
-                    fontSizeSp = 11.5f
-                )
-
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(14.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    RegretStatCell("Daily Avg", DurationFormatter.formatMinutes(regret.avgDailyWasted), Modifier.weight(1f))
-                    RegretStatCell("Weekly Avg", DurationFormatter.formatMinutes(regret.avgWeeklyWasted), Modifier.weight(1f))
+                    RegretStatCell("Daily Avg", DurationFormatter.formatMinutes(stats.avgDailyWasted), Modifier.weight(1f))
+                    RegretStatCell("Weekly Avg", DurationFormatter.formatMinutes(stats.avgDailyWasted * 7f), Modifier.weight(1f))
                 }
                 Spacer(Modifier.height(8.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    RegretStatCell("Most Wasteful", regret.mostWastefulAppName, Modifier.weight(1f))
-                    RegretStatCell("Wasted (Est.)", "${regret.wastedSharePercent}%", Modifier.weight(1f))
+                    RegretStatCell("Most Wasteful", stats.topWastedApp?.app?.appName ?: "None", Modifier.weight(1f))
+                    RegretStatCell("Wasted (Est.)", "${stats.wastedPercent}%", Modifier.weight(1f))
                 }
             }
         }
@@ -462,7 +453,16 @@ fun AnalyticsScreen(
         item(key = "analytics_donut") {
             StaggeredEntrance(3) {
             OneUiCard {
-                Text("Classification Balance", style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text("Classification Balance", style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
+                        Text("Based on app categories · $presetDisplayLabel", style = MaterialTheme.typography.labelSmall, color = c.textTertiary)
+                    }
+                }
                 Spacer(Modifier.height(12.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -475,7 +475,7 @@ fun AnalyticsScreen(
                         wastedMinutes = stats.wastedMinutes,
                         selectedCategory = donutFilter,
                         onSelectCategory = { donutFilter = it },
-                        chartSize = 122.dp
+                        chartSize = 128.dp
                     )
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         CompactStatLine("Productive", DurationFormatter.formatMinutes(stats.productiveMinutes), c.productive)
@@ -492,22 +492,30 @@ fun AnalyticsScreen(
         }
         }
 
-        // Daily Comparison Bar Chart
+        // Daily Comparison Bar Chart (Card-free horizontally swipeable timeline with live Wxx week badge)
         item(key = "analytics_daily_bars") {
             StaggeredEntrance(4) {
-            OneUiCard {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Daily Usage Comparison", style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
-                    Text("${stats.dailySeries.takeLast(14).size}d", style = MaterialTheme.typography.labelSmall, color = c.textTertiary)
-                }
-                Spacer(Modifier.height(12.dp))
-                DailyComparisonBarChart(days = stats.dailySeries)
+                DailyComparisonBarChart(
+                    days = state.allTimePreview.dailySeries,
+                    headerTitle = "Daily Usage Comparison",
+                    onVisibleDateChanged = { focusedDailyBarDateKey = it },
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
+                )
             }
         }
+
+        // Weekly Hourly Activity Heatmap Card synced to the swiped week
+        item(key = "analytics_weekly_hourly_heatmap") {
+            StaggeredEntrance(4) {
+                OneUiCard {
+                    WeeklyHourlyHeatmapCard(
+                        weekDayKeys = syncedWeekKeys,
+                        weekLabel = syncedWeekLabel,
+                        hourlyByDate = state.hourlyByDate,
+                        appNameForPackage = { pkg -> appsByPkg[pkg]?.appName ?: "App" }
+                    )
+                }
+            }
         }
 
         // 12-Month 3-Series Yearly Trend Line Chart
@@ -528,16 +536,34 @@ fun AnalyticsScreen(
         }
         }
 
-        // App-Wise Breakdown (Virtualized Header + Lazy Rows)
+        // App-Wise Breakdown (Top 5 + More option transferring to Apps tab)
         item(key = "analytics_breakdown_header") {
-            Text(
-                text = "App-Wise Breakdown",
-                style = MaterialTheme.typography.titleMedium,
-                color = c.textPrimary,
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "App-Wise Breakdown",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = c.textPrimary
+                )
+                Text(
+                    text = "More →",
+                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
+                    color = c.accentTeal,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(CircleShape)
+                        .bouncyClickable(pressedScale = 0.92f, onClick = onNavigateToApps)
+                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                        .testTag("analytics_breakdown_more_button")
+                )
+            }
         }
-        if (breakdownEntries.isEmpty()) {
+        if (topBreakdownEntries.isEmpty()) {
             item(key = "analytics_breakdown_empty") {
                 OneUiCard {
                     Text("No app usage found in this date range.", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
@@ -545,15 +571,15 @@ fun AnalyticsScreen(
             }
         } else {
             itemsIndexed(
-                items = breakdownEntries,
+                items = topBreakdownEntries,
                 key = { _, entry -> entry.app.packageName },
                 contentType = { _, _ -> "analytics_app_row" }
             ) { idx, entry ->
                 val bmp = rememberAppIcon(entry.app.packageName, loadIcon, getCachedIcon)
                 val rowShape = when {
-                    breakdownEntries.size == 1 -> RoundedCornerShape(24.dp)
+                    topBreakdownEntries.size == 1 -> RoundedCornerShape(24.dp)
                     idx == 0 -> RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomStart = 12.dp, bottomEnd = 12.dp)
-                    idx == breakdownEntries.lastIndex -> RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp, bottomStart = 24.dp, bottomEnd = 24.dp)
+                    idx == topBreakdownEntries.lastIndex -> RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp, bottomStart = 24.dp, bottomEnd = 24.dp)
                     else -> RoundedCornerShape(14.dp)
                 }
                 Row(
@@ -578,6 +604,28 @@ fun AnalyticsScreen(
                         style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"),
                         color = if (entry.app.category == AppCategory.WASTED) c.wasted else c.textPrimary
                     )
+                }
+            }
+            if (breakdownEntries.size > 5) {
+                item(key = "analytics_breakdown_more_footer") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(CircleShape)
+                            .background(c.surfaceMuted)
+                            .border(1.dp, c.border, CircleShape)
+                            .bouncyClickable(pressedScale = 0.96f, onClick = onNavigateToApps)
+                            .padding(vertical = 12.dp, horizontal = 16.dp)
+                            .testTag("analytics_breakdown_view_all"),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "More (${breakdownEntries.size - 5} more apps in Apps) →",
+                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.5.sp, fontWeight = FontWeight.Bold),
+                            color = c.accentTeal
+                        )
+                    }
                 }
             }
         }
