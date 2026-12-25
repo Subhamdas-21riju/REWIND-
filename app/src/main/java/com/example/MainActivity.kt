@@ -20,13 +20,12 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -53,9 +52,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.NavTab
 import com.example.ui.RewindViewModel
 import com.example.ui.components.FloatingGlassNavCapsule
+import com.example.ui.components.FrostedTopHeaderOverlay
 import com.example.ui.components.LayerOriginHolder
 import com.example.ui.components.RewindMeshBackground
-import com.example.ui.components.RewindTopBar
 import com.example.ui.components.rememberAppIcon
 import com.example.ui.screens.AnalyticsScreen
 import com.example.ui.screens.AppDetailSheet
@@ -127,6 +126,7 @@ class MainActivity : ComponentActivity() {
                         val analyticsListState = rememberLazyListState()
                         val appsListState = rememberLazyListState()
                         val settingsListState = rememberLazyListState()
+                        val topContentPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 68.dp
 
                         Box(modifier = Modifier.fillMaxSize()) {
                             RewindMeshBackground(
@@ -139,94 +139,97 @@ class MainActivity : ComponentActivity() {
                                         drawLayer(backdropLayer)
                                     }
                             ) {
-                                Column(
+                                AnimatedContent(
+                                    targetState = state.activeTab,
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .statusBarsPadding()
                                         .padding(horizontal = 14.dp)
                                         .widthIn(max = 560.dp)
-                                        .align(Alignment.TopCenter)
-                                ) {
-                                    RewindTopBar(
-                                        isDemoMode = state.preferences.demoModeEnabled,
-                                        onSyncClick = viewModel::triggerSync
-                                    )
-                                    Spacer(Modifier.height(8.dp))
-
-                                    AnimatedContent(
-                                        targetState = state.activeTab,
-                                        modifier = Modifier.weight(1f),
-                                        transitionSpec = {
-                                            val forward = NavTab.entries.indexOf(targetState) >= NavTab.entries.indexOf(initialState)
-                                            val slideIn = slideInHorizontally(
-                                                animationSpec = tween(220, easing = FastOutSlowInEasing)
-                                            ) { fullWidth -> if (forward) fullWidth / 8 else -fullWidth / 8 }
-                                            val slideOut = slideOutHorizontally(
-                                                animationSpec = tween(150, easing = FastOutSlowInEasing)
-                                            ) { fullWidth -> if (forward) -fullWidth / 10 else fullWidth / 10 }
-                                            (slideIn + fadeIn(tween(190)) + scaleIn(initialScale = 0.975f, animationSpec = tween(220))) togetherWith
-                                                (slideOut + fadeOut(tween(130)))
-                                        },
-                                        label = "tabDirectionalTransition"
-                                    ) { tab ->
-                                        when (tab) {
-                                            NavTab.HOME -> HomeScreen(
-                                                state = state,
-                                                loadIcon = viewModel::loadAppIcon,
-                                                getCachedIcon = viewModel::getCachedAppIcon,
-                                                onOpenAppDetail = viewModel::openAppDetail,
-                                                onManageApps = { viewModel.selectTab(NavTab.APPS) },
-                                                onEnableDemo = { viewModel.setDemoMode(true) },
-                                                listState = homeListState
-                                            )
-                                            NavTab.ANALYTICS -> AnalyticsScreen(
-                                                state = state,
-                                                loadIcon = viewModel::loadAppIcon,
-                                                getCachedIcon = viewModel::getCachedAppIcon,
-                                                onSelectPreset = viewModel::selectAnalyticsPreset,
-                                                onApplyCustomRange = viewModel::applyCustomDateRange,
-                                                onToggleWrappedLockPreview = viewModel::toggleWrappedLockPreview,
-                                                onOpenWrapped = viewModel::openWrapped,
-                                                onOpenAppDetail = viewModel::openAppDetail,
-                                                onNavigateToApps = { viewModel.selectTab(NavTab.APPS) },
-                                                listState = analyticsListState
-                                            )
-                                            NavTab.APPS -> AppsScreen(
-                                                state = state,
-                                                loadIcon = viewModel::loadAppIcon,
-                                                getCachedIcon = viewModel::getCachedAppIcon,
-                                                onOpenAppDetail = viewModel::openAppDetail,
-                                                onToggleCapsule = viewModel::setCapsuleEnabled,
-                                                onUpdateAppCategory = viewModel::setAppCategory,
-                                                onUpdateAppLimit = viewModel::setAppLimit,
-                                                onToggleAppPin = viewModel::setAppPinned,
-                                                listState = appsListState
-                                            )
-                                            NavTab.SETTINGS -> SettingsScreen(
-                                                state = state,
-                                                onToggleCapsule = viewModel::setCapsuleEnabled,
-                                                onCapsuleTimerMode = viewModel::setCapsuleTimerMode,
-                                                onCapsuleAutoSwitch = viewModel::setCapsuleAutoSwitch,
-                                                onCapsuleOpacity = viewModel::setCapsuleOpacity,
-                                                onCapsuleScale = viewModel::setCapsuleScale,
-                                                onManagePinnedApps = { viewModel.selectTab(NavTab.APPS) },
-                                                onRoastTone = viewModel::setRoastTone,
-                                                onTheme = viewModel::setTheme,
-                                                onDemoMode = viewModel::setDemoMode,
-                                                onSyncNow = viewModel::triggerSync,
-                                                onExportJson = viewModel::generateJsonBackup,
-                                                onExportCsv = viewModel::generateCsvBackup,
-                                                onImportBackup = viewModel::importBackup,
-                                                onRefreshPermissions = viewModel::refreshPermissions,
-                                                onResetDemoData = viewModel::resetDemoData,
-                                                onClearAllDemoData = viewModel::clearAllDemoData,
-                                                onToast = viewModel::emitToast,
-                                                listState = settingsListState
-                                            )
-                                        }
+                                        .align(Alignment.TopCenter),
+                                    transitionSpec = {
+                                        val forward = NavTab.entries.indexOf(targetState) >= NavTab.entries.indexOf(initialState)
+                                        val slideIn = slideInHorizontally(
+                                            animationSpec = tween(220, easing = FastOutSlowInEasing)
+                                        ) { fullWidth -> if (forward) fullWidth / 8 else -fullWidth / 8 }
+                                        val slideOut = slideOutHorizontally(
+                                            animationSpec = tween(150, easing = FastOutSlowInEasing)
+                                        ) { fullWidth -> if (forward) -fullWidth / 10 else fullWidth / 10 }
+                                        (slideIn + fadeIn(tween(190)) + scaleIn(initialScale = 0.975f, animationSpec = tween(220))) togetherWith
+                                            (slideOut + fadeOut(tween(130)))
+                                    },
+                                    label = "tabDirectionalTransition"
+                                ) { tab ->
+                                    when (tab) {
+                                        NavTab.HOME -> HomeScreen(
+                                            state = state,
+                                            loadIcon = viewModel::loadAppIcon,
+                                            getCachedIcon = viewModel::getCachedAppIcon,
+                                            onOpenAppDetail = viewModel::openAppDetail,
+                                            onManageApps = { viewModel.selectTab(NavTab.APPS) },
+                                            onEnableDemo = { viewModel.setDemoMode(true) },
+                                            topContentPadding = topContentPadding,
+                                            listState = homeListState
+                                        )
+                                        NavTab.ANALYTICS -> AnalyticsScreen(
+                                            state = state,
+                                            loadIcon = viewModel::loadAppIcon,
+                                            getCachedIcon = viewModel::getCachedAppIcon,
+                                            onSelectPreset = viewModel::selectAnalyticsPreset,
+                                            onApplyCustomRange = viewModel::applyCustomDateRange,
+                                            onOpenWrapped = viewModel::openWrapped,
+                                            onOpenAppDetail = viewModel::openAppDetail,
+                                            onNavigateToApps = { viewModel.selectTab(NavTab.APPS) },
+                                            topContentPadding = topContentPadding,
+                                            listState = analyticsListState
+                                        )
+                                        NavTab.APPS -> AppsScreen(
+                                            state = state,
+                                            loadIcon = viewModel::loadAppIcon,
+                                            getCachedIcon = viewModel::getCachedAppIcon,
+                                            onOpenAppDetail = viewModel::openAppDetail,
+                                            onToggleCapsule = viewModel::setCapsuleEnabled,
+                                            onToggleCapsuleAutoHide = viewModel::setCapsuleAutoHide,
+                                            onUpdateAppCategory = viewModel::setAppCategory,
+                                            onUpdateAppLimit = viewModel::setAppLimit,
+                                            onToggleAppPin = viewModel::setAppPinned,
+                                            topContentPadding = topContentPadding,
+                                            listState = appsListState
+                                        )
+                                        NavTab.SETTINGS -> SettingsScreen(
+                                            state = state,
+                                            onToggleCapsule = viewModel::setCapsuleEnabled,
+                                            onCapsuleTimerMode = viewModel::setCapsuleTimerMode,
+                                            onCapsuleAutoSwitch = viewModel::setCapsuleAutoSwitch,
+                                            onCapsuleAutoHide = viewModel::setCapsuleAutoHide,
+                                            onCapsuleOpacity = viewModel::setCapsuleOpacity,
+                                            onCapsuleScale = viewModel::setCapsuleScale,
+                                            onManagePinnedApps = { viewModel.selectTab(NavTab.APPS) },
+                                            onRoastTone = viewModel::setRoastTone,
+                                            onTheme = viewModel::setTheme,
+                                            onDemoMode = viewModel::setDemoMode,
+                                            onSyncNow = viewModel::triggerSync,
+                                            onExportJson = viewModel::generateJsonBackup,
+                                            onExportCsv = viewModel::generateCsvBackup,
+                                            onImportBackup = viewModel::importBackup,
+                                            onRefreshPermissions = viewModel::refreshPermissions,
+                                            onResetDemoData = viewModel::resetDemoData,
+                                            onClearAllDemoData = viewModel::clearAllDemoData,
+                                            onToast = viewModel::emitToast,
+                                            topContentPadding = topContentPadding,
+                                            listState = settingsListState
+                                        )
                                     }
                                 }
                             }
+
+                            // Frosted Top Header with feathered bottom blur blending seamlessly into scrolled content
+                            FrostedTopHeaderOverlay(
+                                isDemoMode = state.preferences.demoModeEnabled,
+                                onSyncClick = viewModel::triggerSync,
+                                backdropLayer = backdropLayer,
+                                backdropOrigin = backdropOrigin,
+                                modifier = Modifier.align(Alignment.TopCenter)
+                            )
 
                             // Frosted Glass Floating Bottom Navigation Capsule with real-time backdrop blur
                             FloatingGlassNavCapsule(

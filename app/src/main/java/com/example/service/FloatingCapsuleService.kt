@@ -18,12 +18,15 @@ import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.hardware.display.DisplayManager
+import android.media.AudioManager
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.TypedValue
+import android.view.Display
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -136,6 +139,7 @@ class FloatingCapsuleService : Service() {
         super.onConfigurationChanged(newConfig)
         applyVisualPreferences(forceCorner = false)
         refreshDisplay()
+        serviceScope.launch { evaluateForegroundAsync() }
     }
 
     private fun registerScreenReceiver() {
@@ -228,11 +232,14 @@ class FloatingCapsuleService : Service() {
 
         val dm = resources.displayMetrics
         val marginPx = dp(12)
+        val baseFlags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+            if (currentPrefs.capsuleAutoHide) WindowManager.LayoutParams.FLAG_SECURE else 0
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             overlayType,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            baseFlags,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
@@ -413,8 +420,9 @@ class FloatingCapsuleService : Service() {
         val amoled = isAmoledTheme()
         val alphaInt = (currentPrefs.capsuleOpacity.coerceIn(0.5f, 1f) * 255).toInt()
         val targetScale = currentPrefs.capsuleScale.coerceIn(0.85f, 1.2f)
+        val autoHide = currentPrefs.capsuleAutoHide
         val cornerChanged = forceCorner || lastAppliedCorner != currentPrefs.capsuleCorner
-        val sig = "$dark:$amoled:$alphaInt:$targetScale:${currentPrefs.capsuleCorner}"
+        val sig = "$dark:$amoled:$alphaInt:$targetScale:${currentPrefs.capsuleCorner}:$autoHide"
         if (sig == lastVisualSignature && !cornerChanged) return
         lastVisualSignature = sig
 
@@ -434,6 +442,13 @@ class FloatingCapsuleService : Service() {
         }
 
         val lp = layoutParams ?: return
+        val desiredFlags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+            if (autoHide) WindowManager.LayoutParams.FLAG_SECURE else 0
+        val flagsChanged = lp.flags != desiredFlags
+        if (flagsChanged) {
+            lp.flags = desiredFlags
+        }
         if (cornerChanged) {
             lastAppliedCorner = currentPrefs.capsuleCorner
             val dm = resources.displayMetrics
@@ -444,8 +459,29 @@ class FloatingCapsuleService : Service() {
                 CapsuleCorner.BOTTOM_LEFT -> { lp.x = dp(12); lp.y = (dm.heightPixels - dp(190)).coerceAtLeast(dp(120)) }
                 CapsuleCorner.BOTTOM_RIGHT -> { lp.x = (dm.widthPixels - estWidth - dp(12)).coerceAtLeast(dp(12)); lp.y = (dm.heightPixels - dp(190)).coerceAtLeast(dp(120)) }
             }
+        }
+        if (cornerChanged || flagsChanged) {
             runCatching { windowManager?.updateViewLayout(container, lp) }
         }
+    }
+
+    private fun shouldAutoHideOverlay(): Boolean {
+        if (!currentPrefs.capsuleAutoHide) return false
+        if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) return true
+        val repo = (application as? RewindApplication)?.container?.repository
+        val am = getSystemService(AudioManager::class.java)
+        if (repo?.isForegroundFullscreenPlayer() == true && am?.isMusicActive == true) return true
+        val dm = getSystemService(DisplayManager::class.java)
+        val hasCaptureDisplay = dm?.displays?.any { d ->
+            d.displayId != Display.DEFAULT_DISPLAY &&
+                d.state != Display.STATE_OFF &&
+                (d.flags and Display.FLAG_PRESENTATION) == 0 &&
+                (d.name?.contains("record", ignoreCase = true) == true ||
+                    d.name?.contains("projection", ignoreCase = true) == true ||
+                    d.name?.contains("cast", ignoreCase = true) == true ||
+                    d.name?.contains("mirror", ignoreCase = true) == true)
+        } == true
+        return hasCaptureDisplay
     }
 
     private fun startWatcher() {
@@ -514,13 +550,14 @@ class FloatingCapsuleService : Service() {
             }
         }
 
+        val autoHidden = shouldAutoHideOverlay()
         if (isNewPackage) {
             activeTrackedPackage = matchedApp.packageName
             activeApp = matchedApp
             sessionStartElapsedMs = nowElapsed
             lastTickElapsedMs = SystemClock.elapsedRealtime()
             refreshDisplay()
-            showPillAnimated()
+            if (autoHidden) hidePillImmediately() else showPillAnimated()
         } else {
             activeApp = matchedApp
             val deltaSec = (nowElapsed - lastTickElapsedMs) / 1000L
@@ -530,7 +567,9 @@ class FloatingCapsuleService : Service() {
                 lastTickElapsedMs += deltaSec * 1000L
             }
             refreshDisplay()
-            if (!isPillVisible) {
+            if (autoHidden) {
+                hidePillImmediately()
+            } else if (!isPillVisible) {
                 showPillAnimated()
             }
         }

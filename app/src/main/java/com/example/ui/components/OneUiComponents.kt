@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
@@ -80,11 +81,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.translate
@@ -507,6 +511,96 @@ fun RewindTopBar(
                     color = c.accentTeal
                 )
             }
+        }
+    }
+}
+
+/** Pinned frosted-glass top header whose hardware blur and translucent veil feather seamlessly into the scroll area below. */
+@Composable
+fun FrostedTopHeaderOverlay(
+    isDemoMode: Boolean,
+    onSyncClick: () -> Unit,
+    backdropLayer: GraphicsLayer? = null,
+    backdropOrigin: LayerOriginHolder? = null,
+    modifier: Modifier = Modifier
+) {
+    val c = RewindTheme.colors
+    val bg = MaterialTheme.colorScheme.background
+    val headerOrigin = remember { LayerOriginHolder() }
+    val canHardwareBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && backdropLayer != null && backdropOrigin != null
+    val blurPx = with(LocalDensity.current) { 12.dp.toPx() }
+    val glassBlurEffect = remember(blurPx, canHardwareBlur) {
+        if (canHardwareBlur) BlurEffect(blurPx, blurPx, TileMode.Clamp) else null
+    }
+    val featherMaskBrush = remember {
+        Brush.verticalGradient(
+            0.00f to Color.Black,
+            0.60f to Color.Black,
+            0.85f to Color(0x55000000),
+            1.00f to Color.Transparent
+        )
+    }
+    val headerTintBrush = remember(c.isDark, c.isAmoled, bg, canHardwareBlur) {
+        val topAlpha = if (canHardwareBlur) 0.72f else 0.94f
+        val midAlpha = if (canHardwareBlur) 0.50f else 0.80f
+        Brush.verticalGradient(
+            0.00f to bg.copy(alpha = topAlpha),
+            0.58f to bg.copy(alpha = midAlpha),
+            0.85f to bg.copy(alpha = midAlpha * 0.25f),
+            1.00f to Color.Transparent
+        )
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .onGloballyPositioned { headerOrigin.offset = it.positionInRoot() }
+    ) {
+        if (canHardwareBlur && glassBlurEffect != null && backdropLayer != null && backdropOrigin != null) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                    .drawWithContent {
+                        drawContent()
+                        drawRect(brush = featherMaskBrush, blendMode = BlendMode.DstIn)
+                    }
+            ) {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .clipToBounds()
+                        .graphicsLayer { renderEffect = glassBlurEffect }
+                        .drawBehind {
+                            val dx = backdropOrigin.offset.x - headerOrigin.offset.x
+                            val dy = backdropOrigin.offset.y - headerOrigin.offset.y
+                            translate(left = dx, top = dy) {
+                                drawLayer(backdropLayer)
+                            }
+                        }
+                )
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .background(headerTintBrush)
+        )
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(horizontal = 14.dp)
+                .padding(bottom = 18.dp),
+            contentAlignment = Alignment.TopCenter
+        ) {
+            RewindTopBar(
+                isDemoMode = isDemoMode,
+                onSyncClick = onSyncClick,
+                modifier = Modifier.widthIn(max = 560.dp)
+            )
         }
     }
 }

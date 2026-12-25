@@ -37,6 +37,8 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -373,22 +375,11 @@ fun HourlyTimelineChart(
         }
     }
 
-    val barBrushes = remember(full24, maxMin, c) {
-        val wastedBrush = Brush.verticalGradient(listOf(c.wasted, c.wasted.copy(alpha = 0.70f)))
-        val prodBrush = Brush.verticalGradient(listOf(c.productive, c.productive.copy(alpha = 0.72f)))
-        val peakBrush = Brush.verticalGradient(listOf(c.accentBlue, c.accentBlue.copy(alpha = 0.72f)))
-        val neutralBrush = Brush.verticalGradient(listOf(c.neutral, c.neutral.copy(alpha = 0.68f)))
-        val idleBrush = Brush.verticalGradient(listOf(c.surfaceMuted, c.surfaceMuted))
-        full24.map { b ->
-            val isPeak = b.activeMinutes >= maxMin * 0.78f && b.activeMinutes > 0
-            when {
-                b.activeMinutes <= 0 -> idleBrush
-                categoryForPackage(b.dominantPackage) == AppCategory.WASTED -> wastedBrush
-                categoryForPackage(b.dominantPackage) == AppCategory.PRODUCTIVE -> prodBrush
-                isPeak -> peakBrush
-                else -> neutralBrush
-            }
-        }
+    val activeBarBrush = remember(c.accentTeal, c.accentBlue) {
+        Brush.verticalGradient(listOf(c.accentTeal, c.accentBlue.copy(alpha = 0.78f)))
+    }
+    val idleBarBrush = remember(c.surfaceMuted) {
+        Brush.verticalGradient(listOf(c.surfaceMuted, c.surfaceMuted))
     }
 
     val selBucket = full24.getOrNull(selectedHour.coerceIn(0, 23)) ?: HourlyBucket("", 0, 0, "")
@@ -428,12 +419,13 @@ fun HourlyTimelineChart(
             val anim = progress.value
             val minH = size.height * 0.05f
             val radius = 4.dp.toPx()
-            val strokeW = 1.dp.toPx()
+            val strokeW = 1.25.dp.toPx()
+            val selOutlineColor = if (c.isDark) Color.White.copy(alpha = 0.85f) else Color(0xFF0D1726).copy(alpha = 0.75f)
 
             // Gliding subtle highlight beam behind the selected hour slot
             val beamX = animatedHour * slotW
             drawRoundRect(
-                color = c.accentTeal.copy(alpha = 0.10f),
+                color = c.accentTeal.copy(alpha = 0.12f),
                 topLeft = Offset(beamX, 0f),
                 size = Size(slotW, size.height),
                 cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx())
@@ -448,15 +440,15 @@ fun HourlyTimelineChart(
                 val y = size.height - barH
 
                 drawRoundRect(
-                    brush = barBrushes[i],
-                    alpha = if (isSelected) 1f else 0.84f,
+                    brush = if (b.activeMinutes <= 0) idleBarBrush else activeBarBrush,
+                    alpha = if (isSelected) 1f else 0.82f,
                     topLeft = Offset(x, y),
                     size = Size(barW, barH),
                     cornerRadius = CornerRadius(radius, radius)
                 )
                 if (isSelected) {
                     drawRoundRect(
-                        color = c.accentTeal.copy(alpha = 0.85f),
+                        color = selOutlineColor,
                         topLeft = Offset(x, y),
                         size = Size(barW, barH),
                         cornerRadius = CornerRadius(radius, radius),
@@ -750,14 +742,43 @@ fun DailyComparisonBarChart(
         return
     }
 
-    val initialIdx = (days.size - 7).coerceAtLeast(0)
-    val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialIdx)
+    val todayKey = days.last().dateKey
+    val weekPages = remember(days) {
+        val byKey = days.associateBy { it.dateKey }
+        val seenWeekStarts = LinkedHashSet<String>()
+        val pages = ArrayList<List<DayAggregate>>()
+        for (day in days) {
+            val weekKeys = DateUtil.weekDayKeysSundayFirst(day.dateKey)
+            if (seenWeekStarts.add(weekKeys.first())) {
+                pages += weekKeys.map { key ->
+                    byKey[key] ?: DayAggregate(
+                        dateKey = key,
+                        totalMinutes = 0,
+                        productiveMinutes = 0,
+                        neutralMinutes = 0,
+                        wastedMinutes = 0,
+                        unlocks = 0
+                    )
+                }
+            }
+        }
+        pages
+    }
+
+    val pagerState = rememberPagerState(
+        initialPage = (weekPages.size - 1).coerceAtLeast(0),
+        pageCount = { weekPages.size }
+    )
     var selectedDateKey by remember(days.lastOrNull()?.dateKey) { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(days.size) {
-        if (days.isNotEmpty() && listState.firstVisibleItemIndex == 0 && days.size > 7) {
-            listState.scrollToItem((days.size - 7).coerceAtLeast(0))
+    LaunchedEffect(weekPages.size) {
+        if (weekPages.isNotEmpty()) {
+            pagerState.scrollToPage(weekPages.lastIndex)
         }
+    }
+
+    LaunchedEffect(pagerState.currentPage) {
+        selectedDateKey = null
     }
 
     val maxVal = remember(days) { max(1, days.maxOfOrNull { it.totalMinutes } ?: 1) }
@@ -773,25 +794,18 @@ fun DailyComparisonBarChart(
         }
     }
 
-    val visibleRange by remember(days, listState) {
+    val visibleRange by remember(weekPages, pagerState) {
         derivedStateOf {
-            val items = listState.layoutInfo.visibleItemsInfo
-            if (items.isEmpty()) {
-                val first = days.getOrElse(initialIdx) { days.first() }
-                val last = days.last()
-                VisibleBarFocus(DateUtil.weekLabel(last.dateKey), first.dateKey, last.dateKey, last.dateKey)
-            } else {
-                val firstIdx = items.first().index.coerceIn(0, days.lastIndex)
-                val lastIdx = items.last().index.coerceIn(0, days.lastIndex)
-                val focusIdx = ((firstIdx + lastIdx + 1) / 2).coerceIn(0, days.lastIndex)
-                val focusKey = days[focusIdx].dateKey
-                VisibleBarFocus(
-                    DateUtil.weekLabel(focusKey),
-                    days[firstIdx].dateKey,
-                    days[lastIdx].dateKey,
-                    focusKey
-                )
-            }
+            val page = weekPages.getOrElse(pagerState.currentPage) { weekPages.last() }
+            val startKey = page.first().dateKey
+            val endKey = page.last().dateKey
+            val focusKey = page[3].dateKey
+            VisibleBarFocus(
+                DateUtil.weekLabel(focusKey),
+                startKey,
+                endKey,
+                focusKey
+            )
         }
     }
 
@@ -806,8 +820,9 @@ fun DailyComparisonBarChart(
         Brush.verticalGradient(listOf(c.neutral.copy(alpha = 0.28f), c.neutral.copy(alpha = 0.14f)))
     }
     val barShape = remember { RoundedCornerShape(6.dp) }
-    val selectedDay = remember(days, selectedDateKey) {
-        selectedDateKey?.let { key -> days.firstOrNull { it.dateKey == key } }
+    val selectedDay = remember(weekPages, pagerState.currentPage, selectedDateKey) {
+        val page = weekPages.getOrNull(pagerState.currentPage).orEmpty()
+        selectedDateKey?.let { key -> page.firstOrNull { it.dateKey == key } ?: days.firstOrNull { it.dateKey == key } }
     }
 
     Column(modifier = modifier.fillMaxWidth()) {
@@ -847,97 +862,116 @@ fun DailyComparisonBarChart(
             Spacer(Modifier.height(10.dp))
         }
 
-        LazyRow(
-            state = listState,
+        HorizontalPager(
+            state = pagerState,
+            beyondViewportPageCount = 1,
+            pageSpacing = 12.dp,
+            key = { pageIdx -> weekPages.getOrNull(pageIdx)?.firstOrNull()?.dateKey ?: pageIdx },
             modifier = Modifier
                 .fillMaxWidth()
-                .height(132.dp),
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
-        ) {
-            itemsIndexed(
-                items = days,
-                key = { _, d -> d.dateKey },
-                contentType = { _, _ -> "daily_bar" }
-            ) { idx, d ->
-                val isSelected = selectedDateKey == d.dateKey
-                val isToday = idx == days.lastIndex
-                val totalFrac = (d.totalMinutes / maxVal.toFloat()).coerceIn(0.04f, 1f) * anim.value
-                val wastedFrac = if (d.totalMinutes > 0) {
-                    (d.wastedMinutes / d.totalMinutes.toFloat()).coerceIn(0f, 1f)
-                } else 0f
-                val dayNum = DateUtil.dayOfMonth(d.dateKey)
-                val barScale by animateFloatAsState(
-                    targetValue = if (isSelected) 1.05f else 1f,
-                    animationSpec = spring(dampingRatio = 0.60f, stiffness = 460f),
-                    label = "dailyBarScale"
-                )
+                .height(132.dp)
+        ) { pageIdx ->
+            val weekDays = weekPages[pageIdx]
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                weekDays.forEach { d ->
+                    val isSelected = selectedDateKey == d.dateKey
+                    val isToday = d.dateKey == todayKey
+                    val hasRecordedData = d.totalMinutes > 0 || d.dateKey <= todayKey
+                    val totalFrac = if (d.totalMinutes > 0) {
+                        (d.totalMinutes / maxVal.toFloat()).coerceIn(0.05f, 1f) * anim.value
+                    } else {
+                        0.04f
+                    }
+                    val wastedFrac = if (d.totalMinutes > 0) {
+                        (d.wastedMinutes / d.totalMinutes.toFloat()).coerceIn(0f, 1f)
+                    } else 0f
+                    val dayNum = DateUtil.dayOfMonth(d.dateKey)
+                    val barScale by animateFloatAsState(
+                        targetValue = if (isSelected) 1.05f else 1f,
+                        animationSpec = spring(dampingRatio = 0.60f, stiffness = 460f),
+                        label = "dailyBarScale"
+                    )
 
-                Column(
-                    modifier = Modifier
-                        .width(42.dp)
-                        .fillMaxHeight()
-                        .graphicsLayer {
-                            scaleX = barScale
-                            scaleY = barScale
-                        }
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                selectedDateKey = if (isSelected) null else d.dateKey
-                            }
-                        ),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Bottom
-                ) {
-                    Box(
+                    Column(
                         modifier = Modifier
                             .weight(1f)
-                            .fillMaxWidth()
-                            .padding(horizontal = 3.dp),
-                        contentAlignment = Alignment.BottomCenter
+                            .fillMaxHeight()
+                            .graphicsLayer {
+                                scaleX = barScale
+                                scaleY = barScale
+                            }
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(
+                                enabled = hasRecordedData,
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    selectedDateKey = if (isSelected) null else d.dateKey
+                                }
+                            ),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Bottom
                     ) {
                         Box(
                             modifier = Modifier
+                                .weight(1f)
                                 .fillMaxWidth()
-                                .fillMaxHeight(totalFrac)
-                                .clip(barShape)
-                                .background(totalBackdropBrush)
-                                .then(
-                                    if (isSelected) Modifier.border(1.5.dp, c.accentTeal, barShape)
-                                    else Modifier
-                                ),
+                                .padding(horizontal = 4.dp),
                             contentAlignment = Alignment.BottomCenter
                         ) {
-                            if (wastedFrac > 0.01f) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .fillMaxHeight(wastedFrac)
-                                        .clip(barShape)
-                                        .background(wastedBrush)
-                                )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .fillMaxHeight(totalFrac)
+                                    .clip(barShape)
+                                    .background(
+                                        if (d.totalMinutes > 0) totalBackdropBrush
+                                        else Brush.verticalGradient(
+                                            listOf(
+                                                c.neutral.copy(alpha = if (hasRecordedData) 0.18f else 0.08f),
+                                                c.neutral.copy(alpha = if (hasRecordedData) 0.10f else 0.05f)
+                                            )
+                                        )
+                                    )
+                                    .then(
+                                        if (isSelected) Modifier.border(1.5.dp, c.accentTeal, barShape)
+                                        else Modifier
+                                    ),
+                                contentAlignment = Alignment.BottomCenter
+                            ) {
+                                if (wastedFrac > 0.01f) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .fillMaxHeight(wastedFrac)
+                                            .clip(barShape)
+                                            .background(wastedBrush)
+                                    )
+                                }
                             }
                         }
+                        Spacer(Modifier.height(5.dp))
+                        Text(
+                            text = if (dayNum == 1) "${DateUtil.monthShort(d.dateKey)} 1" else "$dayNum",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
+                                fontWeight = if (isSelected || isToday) FontWeight.Bold else FontWeight.Medium,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = when {
+                                isSelected -> c.accentTeal
+                                isToday -> c.textPrimary
+                                !hasRecordedData -> c.textTertiary.copy(alpha = 0.45f)
+                                else -> c.textTertiary
+                            },
+                            maxLines = 1
+                        )
                     }
-                    Spacer(Modifier.height(5.dp))
-                    Text(
-                        text = if (dayNum == 1) "${DateUtil.monthShort(d.dateKey)} 1" else "$dayNum",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 10.sp,
-                            fontWeight = if (isSelected || isToday) FontWeight.Bold else FontWeight.Medium,
-                            fontFeatureSettings = "tnum"
-                        ),
-                        color = when {
-                            isSelected -> c.accentTeal
-                            isToday -> c.textPrimary
-                            else -> c.textTertiary
-                        },
-                        maxLines = 1
-                    )
                 }
             }
         }

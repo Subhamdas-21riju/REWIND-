@@ -59,6 +59,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.AppCategory
@@ -84,6 +85,7 @@ fun HomeScreen(
     onOpenAppDetail: (String) -> Unit,
     onManageApps: () -> Unit,
     onEnableDemo: () -> Unit,
+    topContentPadding: Dp = 0.dp,
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState()
 ) {
@@ -117,7 +119,7 @@ fun HomeScreen(
     LazyColumn(
         state = listState,
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 106.dp),
+        contentPadding = PaddingValues(top = topContentPadding, bottom = 106.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // Permission prompt card if live mode & Usage Access missing
@@ -133,20 +135,12 @@ fun HomeScreen(
                             }
                         }
                         Spacer(Modifier.height(10.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(
-                                onClick = { PermissionHelper.launchSafely(context, PermissionHelper.usageAccessSettingsIntent(context)) },
-                                shape = CircleShape,
-                                colors = ButtonDefaults.buttonColors(containerColor = c.accentTeal),
-                                modifier = Modifier.weight(1f)
-                            ) { Text("Open Settings", color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.labelLarge) }
-                            Button(
-                                onClick = onEnableDemo,
-                                shape = CircleShape,
-                                colors = ButtonDefaults.buttonColors(containerColor = c.surfaceGlass),
-                                modifier = Modifier.weight(1f)
-                            ) { Text("Use Demo", color = c.textPrimary, style = MaterialTheme.typography.labelLarge) }
-                        }
+                        Button(
+                            onClick = { PermissionHelper.launchSafely(context, PermissionHelper.usageAccessSettingsIntent(context)) },
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(containerColor = c.accentTeal),
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Open Settings", color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.labelLarge) }
                     }
                 }
             }
@@ -161,7 +155,26 @@ fun HomeScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
+                    val (comparisonText, comparisonColor) = remember(
+                        today.totalMinutes,
+                        state.yesterdayTotalMinutes,
+                        c.productive,
+                        c.wasted,
+                        c.textTertiary
+                    ) {
+                        val yMin = state.yesterdayTotalMinutes
+                        if (yMin == null) {
+                            "Total screen time ≠ wasted time" to c.textTertiary
+                        } else {
+                            val diff = today.totalMinutes - yMin
+                            when {
+                                diff < 0 -> "${formatCompactDuration(-diff)} less than yesterday" to c.productive
+                                diff > 0 -> "${formatCompactDuration(diff)} more than yesterday" to c.wasted
+                                else -> "Same as yesterday" to c.textTertiary
+                            }
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "TODAY'S SCREEN TIME",
                             style = MaterialTheme.typography.labelMedium,
@@ -169,11 +182,14 @@ fun HomeScreen(
                         )
                         Spacer(Modifier.height(2.dp))
                         Text(
-                            text = "Total screen time ≠ wasted time",
+                            text = comparisonText,
                             style = MaterialTheme.typography.bodySmall,
-                            color = c.textTertiary
+                            color = comparisonColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
+                    Spacer(Modifier.width(8.dp))
                     Text(
                         text = "${today.wastedPercent}% wasted",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
@@ -372,7 +388,7 @@ fun HomeScreen(
                 ) {
                     Column {
                         Text("24-Hour Timeline", style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
-                        Text("Today's active, inactive & peak hours", style = MaterialTheme.typography.labelSmall, color = c.textSecondary)
+                        Text("Today's hourly screen activity", style = MaterialTheme.typography.labelSmall, color = c.textSecondary)
                     }
                     Text("Tap a bar", style = MaterialTheme.typography.labelSmall, color = c.textTertiary)
                 }
@@ -527,5 +543,16 @@ private fun CleanLegendRow(
             color = valueColor.copy(alpha = alpha),
             maxLines = 1
         )
+    }
+}
+
+private fun formatCompactDuration(minutes: Int): String {
+    val total = minutes.coerceAtLeast(0)
+    val h = total / 60
+    val m = total % 60
+    return when {
+        h == 0 -> "${m}m"
+        m == 0 -> "${h}h"
+        else -> "${h}h ${m}m"
     }
 }

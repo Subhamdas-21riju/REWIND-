@@ -56,10 +56,9 @@ data class WrappedState(
     val isAnnual: Boolean = true,
     val slides: List<WrappedSlide> = emptyList(),
     val stats: UsageAggregate? = null,
-    val daysTracked: Int = 0,
-    val isPreviewLocked: Boolean = false
+    val daysTracked: Int = 0
 ) {
-    val isUnlocked: Boolean get() = daysTracked >= 30 && !isPreviewLocked
+    val isUnlocked: Boolean get() = daysTracked >= 30
 }
 
 @Immutable
@@ -70,6 +69,7 @@ data class RewindUiState(
     val activeTab: NavTab = NavTab.HOME,
     val apps: List<AppMeta> = emptyList(),
     val todayAggregate: UsageAggregate = UsageAggregator.aggregate(emptyList(), emptyList(), emptyList(), emptyList()),
+    val yesterdayTotalMinutes: Int? = null,
     val analyticsPreset: DateRangePreset = DateRangePreset.WEEK,
     val customStartDate: String? = null,
     val customEndDate: String? = null,
@@ -104,7 +104,6 @@ class RewindViewModel(
     private val roastVariant = MutableStateFlow(0)
     private val selectedAppPkg = MutableStateFlow<String?>(null)
     private val wrappedOpen = MutableStateFlow<Boolean?>(null) // null=closed, true=annual, false=monthly
-    private val wrappedPreviewLocked = MutableStateFlow(false)
     private val permissionsState = MutableStateFlow(PermissionHelper.snapshot(application))
     private val importStatus = MutableStateFlow<Pair<Boolean, String?>>(false to null)
     private var lastAutoSyncElapsedMs: Long = 0L
@@ -114,11 +113,10 @@ class RewindViewModel(
 
     private val metaExtras = combine(
         wrappedOpen,
-        wrappedPreviewLocked,
         permissionsState,
         importStatus
-    ) { wOpen, wLock, perms, imp ->
-        MetaExtraSnapshot(wOpen, wLock, perms, imp.first, imp.second)
+    ) { wOpen, perms, imp ->
+        MetaExtraSnapshot(wOpen, perms, imp.first, imp.second)
     }
 
     private val dataFlow = combine(
@@ -150,6 +148,12 @@ class RewindViewModel(
         val analyticsKeys = UsageAggregator.filterKeys(sortedKeys, preset, custom.first, custom.second)
 
         val todayAgg = UsageAggregator.aggregatePreGrouped(data.apps, appMap, unlocksMap, usageByDate, todayKeys)
+        val yesterdayKey = DateUtil.dateKeyDaysAgo(1)
+        val yesterdayTotalMinutes = if (usageByDate.containsKey(yesterdayKey) || sortedKeys.contains(yesterdayKey)) {
+            usageByDate[yesterdayKey].orEmpty()
+                .filter { appMap.containsKey(it.packageName) }
+                .sumOf { it.minutes.coerceAtLeast(0) }
+        } else null
         val weekAgg = UsageAggregator.aggregatePreGrouped(data.apps, appMap, unlocksMap, usageByDate, weekKeys)
         val prevWeekAgg = if (prevWeekKeys.isNotEmpty()) {
             UsageAggregator.aggregatePreGrouped(data.apps, appMap, unlocksMap, usageByDate, prevWeekKeys)
@@ -161,6 +165,10 @@ class RewindViewModel(
         }
         val monthAgg = if (preset == DateRangePreset.MONTH) analyticsAgg
         else UsageAggregator.aggregatePreGrouped(data.apps, appMap, unlocksMap, usageByDate, monthKeys)
+        val prevMonthKeys = if (sortedKeys.size > 30) sortedKeys.dropLast(30).takeLast(30) else emptyList()
+        val prevMonthAgg = if (prevMonthKeys.isNotEmpty()) {
+            UsageAggregator.aggregatePreGrouped(data.apps, appMap, unlocksMap, usageByDate, prevMonthKeys)
+        } else null
         val quarterAgg = if (preset == DateRangePreset.QUARTER) analyticsAgg
         else UsageAggregator.aggregatePreGrouped(data.apps, appMap, unlocksMap, usageByDate, quarterKeys)
         val yearAgg = if (preset == DateRangePreset.YEAR) analyticsAgg
@@ -186,11 +194,13 @@ class RewindViewModel(
             customEnd = custom.second,
             sortedKeys = sortedKeys,
             todayAgg = todayAgg,
+            yesterdayTotalMinutes = yesterdayTotalMinutes,
             analyticsAgg = analyticsAgg,
             quarterAgg = quarterAgg,
             yearAgg = yearAgg,
             allAgg = allAgg,
             monthAgg = monthAgg,
+            prevMonthAgg = prevMonthAgg,
             regret = regret,
             trend = trend
         )
@@ -219,11 +229,12 @@ class RewindViewModel(
             agg.sortedKeys.map { dk -> dk to (byDate[dk] ?: 0) }
         } else emptyList()
 
-        val daysTracked = if (meta.wrappedPreviewLocked) 14 else agg.sortedKeys.size
+        val daysTracked = agg.sortedKeys.size
         val wIsAnnual = meta.wrappedOpen ?: true
         val wStats = if (wIsAnnual) agg.yearAgg else agg.monthAgg
+        val wPrevStats = if (!wIsAnnual) agg.prevMonthAgg else null
         val wSlides = if (meta.wrappedOpen != null) {
-            WrappedGenerator.generate(isAnnual = wIsAnnual, stats = wStats)
+            WrappedGenerator.generate(isAnnual = wIsAnnual, stats = wStats, previousStats = wPrevStats)
         } else emptyList()
 
         RewindUiState(
@@ -233,6 +244,7 @@ class RewindViewModel(
             activeTab = tab,
             apps = data.apps,
             todayAggregate = agg.todayAgg,
+            yesterdayTotalMinutes = agg.yesterdayTotalMinutes,
             analyticsPreset = agg.preset,
             customStartDate = agg.customStart,
             customEndDate = agg.customEnd,
@@ -255,8 +267,7 @@ class RewindViewModel(
                 isAnnual = wIsAnnual,
                 slides = wSlides,
                 stats = wStats,
-                daysTracked = daysTracked,
-                isPreviewLocked = meta.wrappedPreviewLocked
+                daysTracked = daysTracked
             ),
             importStatusMessage = meta.importMessage,
             importInProgress = meta.importInProgress,
@@ -274,6 +285,20 @@ class RewindViewModel(
         viewModelScope.launch {
             if (repository.preferencesFlow.first().demoModeEnabled) {
                 repository.ensureDemoSeeded()
+            }
+        }
+        viewModelScope.launch {
+            aggregatedDataFlow.collect { agg ->
+                val prefs = agg.data.preferences
+                if (!prefs.demoModeEnabled &&
+                    prefs.onboardingCompleted &&
+                    !prefs.wrappedUnlockShown &&
+                    agg.sortedKeys.size >= 30 &&
+                    wrappedOpen.value == null
+                ) {
+                    repository.setWrappedUnlockShown(true)
+                    wrappedOpen.value = false
+                }
             }
         }
         refreshPermissions(forceFullSync = true)
@@ -431,6 +456,16 @@ class RewindViewModel(
         viewModelScope.launch { repository.setCapsuleAutoSwitch(autoSwitch) }
     }
 
+    fun setCapsuleAutoHide(autoHide: Boolean) {
+        viewModelScope.launch {
+            repository.setCapsuleAutoHide(autoHide)
+            _toastEvent.emit(
+                if (autoHide) "Auto Hide enabled for captures & fullscreen video"
+                else "Auto Hide turned off"
+            )
+        }
+    }
+
     fun setCapsuleOpacity(opacity: Float) {
         viewModelScope.launch { repository.setCapsuleOpacity(opacity) }
     }
@@ -447,16 +482,6 @@ class RewindViewModel(
         viewModelScope.launch {
             repository.setCapsuleTimerMode(mode)
             _toastEvent.emit("Pop Timer Pill: ${mode.label}")
-        }
-    }
-
-    fun toggleWrappedLockPreview() {
-        wrappedPreviewLocked.value = !wrappedPreviewLocked.value
-        viewModelScope.launch {
-            _toastEvent.emit(
-                if (wrappedPreviewLocked.value) "Previewing 14/30d locked state"
-                else "Showing live unlock state"
-            )
         }
     }
 
@@ -541,18 +566,19 @@ class RewindViewModel(
         val customEnd: String?,
         val sortedKeys: List<String>,
         val todayAgg: UsageAggregate,
+        val yesterdayTotalMinutes: Int?,
         val analyticsAgg: UsageAggregate,
         val quarterAgg: UsageAggregate,
         val yearAgg: UsageAggregate,
         val allAgg: UsageAggregate,
         val monthAgg: UsageAggregate,
+        val prevMonthAgg: UsageAggregate?,
         val regret: RegretSummary,
         val trend: List<MonthlyTrendPoint>
     )
 
     private data class MetaExtraSnapshot(
         val wrappedOpen: Boolean?,
-        val wrappedPreviewLocked: Boolean,
         val permissions: PermissionStatusSnapshot,
         val importInProgress: Boolean,
         val importMessage: String?

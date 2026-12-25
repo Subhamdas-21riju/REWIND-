@@ -31,6 +31,8 @@ class AndroidUsageDataProvider(
     private var lastEventTimestampMs: Long = 0L
     private var lastKnownForegroundPkg: String? = null
     @Volatile
+    private var lastKnownForegroundClass: String? = null
+    @Volatile
     private var cachedLaunchableApps: Map<String, String> = emptyMap()
     @Volatile
     private var cachedLaunchableAtMs: Long = 0L
@@ -38,6 +40,7 @@ class AndroidUsageDataProvider(
     fun resetForegroundTracking() {
         lastEventTimestampMs = 0L
         lastKnownForegroundPkg = null
+        lastKnownForegroundClass = null
     }
 
     private val knownWastedKeywords = listOf(
@@ -322,6 +325,7 @@ class AndroidUsageDataProvider(
         val events = runCatching { usm.queryEvents(start, now) }.getOrNull()
         var sawStateEvent = false
         var latestPkg: String? = lastKnownForegroundPkg
+        var latestClass: String? = lastKnownForegroundClass
         var maxTs = lastEventTimestampMs
 
         if (events != null) {
@@ -340,6 +344,7 @@ class AndroidUsageDataProvider(
                         val pkg = ev.packageName
                         if (!pkg.isNullOrBlank() && !isTransientSystemOverlay(pkg)) {
                             latestPkg = pkg
+                            latestClass = ev.className
                             sawStateEvent = true
                         }
                     }
@@ -347,6 +352,7 @@ class AndroidUsageDataProvider(
                         (ev.eventType == UsageEvents.Event.SCREEN_NON_INTERACTIVE ||
                             ev.eventType == UsageEvents.Event.KEYGUARD_SHOWN) -> {
                         latestPkg = null
+                        latestClass = null
                         sawStateEvent = true
                     }
                 }
@@ -355,6 +361,7 @@ class AndroidUsageDataProvider(
 
         if (sawStateEvent) {
             lastKnownForegroundPkg = latestPkg
+            lastKnownForegroundClass = latestClass
         } else if (isColdStart && lastKnownForegroundPkg == null) {
             val stats = runCatching {
                 usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, now - 7_200_000L, now)
@@ -370,6 +377,14 @@ class AndroidUsageDataProvider(
 
         lastEventTimestampMs = maxTs.coerceAtLeast(now - 1_000L)
         return lastKnownForegroundPkg
+    }
+
+    fun isForegroundFullscreenPlayer(): Boolean {
+        val cls = lastKnownForegroundClass?.lowercase() ?: return false
+        return cls.contains("fullscreen") ||
+            cls.contains("videoplayer") ||
+            cls.contains("playeractivity") ||
+            cls.contains("movieactivity")
     }
 
     /** Exact live seconds used today for [packageName] directly from UsageStatsManager (matches fetchHistory). */

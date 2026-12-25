@@ -108,6 +108,8 @@ class RewindRepository(
         androidProvider.resetForegroundTracking()
     }
 
+    fun isForegroundFullscreenPlayer(): Boolean = androidProvider.isForegroundFullscreenPlayer()
+
     suspend fun ensureDemoSeeded() = withContext(Dispatchers.IO) {
         val existing = usageDao.getDailySummaries("DEMO")
         val existingHourlyCount = usageDao.getAllHourlyUsage("DEMO").size
@@ -160,6 +162,7 @@ class RewindRepository(
         syncQueueDao.clearAll()
         preferencesManager.setLastSyncedAt(0L)
         preferencesManager.setDemoMode(false)
+        preferencesManager.setWrappedUnlockShown(false)
     }
 
     suspend fun syncLiveUsage(daysBack: Int = 10) = withContext(Dispatchers.IO) {
@@ -316,6 +319,10 @@ class RewindRepository(
         preferencesManager.setCapsuleAutoSwitch(autoSwitch)
     }
 
+    suspend fun setCapsuleAutoHide(autoHide: Boolean) {
+        preferencesManager.setCapsuleAutoHide(autoHide)
+    }
+
     suspend fun setCapsuleOpacity(opacity: Float) {
         preferencesManager.setCapsuleOpacity(opacity)
     }
@@ -330,6 +337,10 @@ class RewindRepository(
 
     suspend fun setCapsuleTimerMode(mode: PillTimerMode) {
         preferencesManager.setCapsuleTimerMode(mode)
+    }
+
+    suspend fun setWrappedUnlockShown(shown: Boolean) {
+        preferencesManager.setWrappedUnlockShown(shown)
     }
 
     suspend fun exportJson(): String = withContext(Dispatchers.IO) {

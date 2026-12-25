@@ -68,6 +68,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.AppCategory
@@ -104,10 +105,10 @@ fun AnalyticsScreen(
     getCachedIcon: (String) -> Bitmap? = { null },
     onSelectPreset: (DateRangePreset) -> Unit,
     onApplyCustomRange: (String, String) -> Unit,
-    onToggleWrappedLockPreview: () -> Unit,
     onOpenWrapped: (isAnnual: Boolean) -> Unit,
     onOpenAppDetail: (String) -> Unit,
     onNavigateToApps: () -> Unit = {},
+    topContentPadding: Dp = 0.dp,
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState()
 ) {
@@ -147,7 +148,7 @@ fun AnalyticsScreen(
     LazyColumn(
         state = listState,
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 106.dp),
+        contentPadding = PaddingValues(top = topContentPadding, bottom = 106.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // Top Segmented Date Filter Bar: Today | Week | Month | More ▾
@@ -213,7 +214,7 @@ fun AnalyticsScreen(
                     regret.weekOverWeekDeltaPercent?.let { delta ->
                         val (trendLabel, trendTextColor, trendBgColor) = when {
                             delta < 0 -> Triple("↓ ${-delta}% vs last wk", Color(0xFF3CC2B2), Color(0x283CC2B2))
-                            delta > 0 -> Triple("↑ +$delta% vs last wk", Color(0xFFF07B78), Color(0x2AF07B78))
+                            delta > 0 -> Triple("↑ +$delta% vs last wk", Color(0xFFFF5C77), Color(0x2AFF5C77))
                             else -> Triple("0% vs last wk", Color(0xFFB0B6C2), Color(0x1EFFFFFF))
                         }
                         Box(
@@ -248,7 +249,7 @@ fun AnalyticsScreen(
                             fontSize = 26.sp,
                             fontFeatureSettings = "tnum"
                         ),
-                        color = Color(0xFFF07B78)
+                        color = Color(0xFFFF4567)
                     )
                 }
                 Spacer(Modifier.height(6.dp))
@@ -332,10 +333,9 @@ fun AnalyticsScreen(
                             )
                         }
 
-                        // Lock / Unlock toggle pill (allows testing lock state in Demo Mode)
+                        // Live day-count unlock status pill
                         Row(
                             modifier = Modifier
-                                .minimumInteractiveComponentSize()
                                 .clip(CircleShape)
                                 .background(
                                     if (wState.isUnlocked) WrappedSpotifyGreen.copy(alpha = 0.18f)
@@ -347,14 +347,13 @@ fun AnalyticsScreen(
                                     else Color.White.copy(alpha = 0.18f),
                                     CircleShape
                                 )
-                                .bouncyClickable(pressedScale = 0.92f) { onToggleWrappedLockPreview() }
                                 .padding(horizontal = 10.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Icon(
                                 imageVector = if (wState.isUnlocked) Icons.Rounded.LockOpen else Icons.Rounded.Lock,
-                                contentDescription = "Toggle Wrapped lock preview",
+                                contentDescription = null,
                                 tint = if (wState.isUnlocked) WrappedSpotifyGreen else Color.White,
                                 modifier = Modifier.size(13.dp)
                             )
@@ -368,7 +367,7 @@ fun AnalyticsScreen(
 
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = if (wState.isUnlocked) "Tap a story card to launch your full-screen recap."
+                        text = if (wState.isUnlocked) "Tap a story card to watch your Wrapped."
                         else "Unlocks automatically after 30 days of tracked usage.",
                         style = MaterialTheme.typography.bodySmall,
                         color = Color.White.copy(alpha = 0.75f)

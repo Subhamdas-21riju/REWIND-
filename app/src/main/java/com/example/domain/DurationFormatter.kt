@@ -51,7 +51,11 @@ object DurationFormatter {
         val m = total % 60
         val dUnit = if (d == 1) "day" else "days"
         val hUnit = if (h == 1) "hr" else "hrs"
-        return "$d $dUnit, ${pad2(h)} $hUnit, ${pad2(m)} min"
+        return when {
+            d > 0 -> "$d $dUnit ${pad2(h)} $hUnit ${pad2(m)} min"
+            h > 0 -> "${pad2(h)} $hUnit ${pad2(m)} min"
+            else -> "$m min"
+        }
     }
 
     private fun pad2(v: Int): String = v.coerceAtLeast(0).toString().padStart(2, '0')

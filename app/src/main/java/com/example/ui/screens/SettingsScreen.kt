@@ -5,13 +5,16 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -58,6 +61,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -79,6 +83,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.BuildConfig
@@ -107,6 +112,7 @@ fun SettingsScreen(
     onToggleCapsule: (Boolean) -> Unit,
     onCapsuleTimerMode: (PillTimerMode) -> Unit,
     onCapsuleAutoSwitch: (Boolean) -> Unit,
+    onCapsuleAutoHide: (Boolean) -> Unit = {},
     onCapsuleOpacity: (Float) -> Unit,
     onCapsuleScale: (Float) -> Unit,
     onManagePinnedApps: () -> Unit = {},
@@ -121,6 +127,7 @@ fun SettingsScreen(
     onResetDemoData: () -> Unit,
     onClearAllDemoData: () -> Unit = {},
     onToast: (String) -> Unit,
+    topContentPadding: Dp = 0.dp,
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState()
 ) {
@@ -134,6 +141,7 @@ fun SettingsScreen(
     var scaleSlider by remember(prefs.capsuleScale) { mutableFloatStateOf(prefs.capsuleScale) }
     var showRoastPreview by remember { mutableStateOf(false) }
     var showResetConfirm by remember { mutableStateOf(false) }
+    var demoOptionsRevealed by remember(prefs.demoModeEnabled) { mutableStateOf(prefs.demoModeEnabled) }
 
     val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         onRefreshPermissions()
@@ -186,7 +194,7 @@ fun SettingsScreen(
     LazyColumn(
         state = listState,
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 106.dp),
+        contentPadding = PaddingValues(top = topContentPadding, bottom = 106.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // Pop Timer Pill Section
@@ -311,7 +319,45 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.labelSmall.copy(lineHeight = 17.sp),
                     color = c.textSecondary
                 )
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 52.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(c.surfaceMuted)
+                        .border(1.dp, c.border, RoundedCornerShape(16.dp))
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 10.dp)
+                    ) {
+                        Text(
+                            text = "Auto Hide",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = c.textPrimary
+                        )
+                        Text(
+                            text = "Hide from screenshots, screen recording & full-screen video",
+                            style = MaterialTheme.typography.labelSmall.copy(lineHeight = 16.sp),
+                            color = c.textSecondary
+                        )
+                    }
+                    Switch(
+                        checked = prefs.capsuleAutoHide,
+                        onCheckedChange = onCapsuleAutoHide,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                            checkedTrackColor = c.accentTeal
+                        ),
+                        modifier = Modifier.testTag("settings_capsule_auto_hide_switch")
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("Opacity", style = MaterialTheme.typography.labelSmall, color = c.textSecondary)
                     Text(
@@ -526,58 +572,119 @@ fun SettingsScreen(
             }
         }
 
-        // Demo Mode Toggle & About REWIND
+        // About REWIND (tap to reveal hidden Demo options)
         item(key = "settings_demo_about") {
             StaggeredEntrance(6) {
             OneUiCard {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable(
+                            onClick = {
+                                if (!demoOptionsRevealed) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    demoOptionsRevealed = true
+                                }
+                            }
+                        )
+                        .padding(vertical = 4.dp)
+                        .testTag("settings_about_rewind_row"),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Demo Mode (380 Days)", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = c.textPrimary)
-                        Text("Switch between real UsageStats & simulated dataset", style = MaterialTheme.typography.labelSmall, color = c.textSecondary)
+                        Text(
+                            text = "About REWIND",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = c.textPrimary
+                        )
+                        Text(
+                            text = "v${BuildConfig.VERSION_NAME} · Stable · 100% on-device privacy",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = c.textSecondary
+                        )
                     }
-                    Switch(
-                        checked = prefs.demoModeEnabled,
-                        onCheckedChange = onDemoMode,
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                            checkedTrackColor = c.accentTeal
-                        ),
-                        modifier = Modifier.testTag("settings_demo_mode_switch")
-                    )
+                    if (demoOptionsRevealed && !prefs.demoModeEnabled) {
+                        Text(
+                            text = "Hide",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = c.textTertiary,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(CircleShape)
+                                .background(c.surfaceMuted)
+                                .clickable {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    demoOptionsRevealed = false
+                                }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                                .testTag("settings_hide_demo_options")
+                        )
+                    }
                 }
-                Spacer(Modifier.height(12.dp))
-                OutlinedButton(
-                    onClick = { showResetConfirm = true },
-                    shape = CircleShape,
-                    border = BorderStroke(1.dp, c.wasted.copy(alpha = 0.45f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .testTag("settings_reset_demo_data_button")
+
+                AnimatedVisibility(
+                    visible = demoOptionsRevealed,
+                    enter = fadeIn(tween(180)) + expandVertically(tween(220)),
+                    exit = fadeOut(tween(140)) + shrinkVertically(tween(180))
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.DeleteOutline,
-                        contentDescription = null,
-                        tint = c.wasted,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = "Reset Demo Data",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                        color = c.wasted
-                    )
-                }
-                Spacer(Modifier.height(14.dp))
-                HorizontalDivider(color = c.border)
-                Spacer(Modifier.height(14.dp))
-                Column {
-                    Text("About REWIND", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = c.textPrimary)
-                    Text("v${BuildConfig.VERSION_NAME} · 100% on-device privacy commitment", style = MaterialTheme.typography.labelSmall, color = c.textSecondary)
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Spacer(Modifier.height(14.dp))
+                        HorizontalDivider(color = c.border)
+                        Spacer(Modifier.height(14.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Demo Mode (380 Days)",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = c.textPrimary
+                                )
+                                Text(
+                                    text = "Switch between real UsageStats & simulated dataset",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = c.textSecondary
+                                )
+                            }
+                            Switch(
+                                checked = prefs.demoModeEnabled,
+                                onCheckedChange = onDemoMode,
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                                    checkedTrackColor = c.accentTeal
+                                ),
+                                modifier = Modifier.testTag("settings_demo_mode_switch")
+                            )
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        OutlinedButton(
+                            onClick = { showResetConfirm = true },
+                            shape = CircleShape,
+                            border = BorderStroke(1.dp, c.wasted.copy(alpha = 0.45f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("settings_reset_demo_data_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = null,
+                                tint = c.wasted,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "Reset Demo Data",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = c.wasted
+                            )
+                        }
+                    }
                 }
                 }
             }

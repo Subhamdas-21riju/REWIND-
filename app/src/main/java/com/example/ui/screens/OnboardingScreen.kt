@@ -455,7 +455,7 @@ private fun SlideWelcomeOverview() {
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                FeatureMiniTag("Red Vanished Clock", Color(0xFFF07B78), Modifier.weight(1f))
+                FeatureMiniTag("Red Vanished Clock", Color(0xFFFF4567), Modifier.weight(1f))
                 FeatureMiniTag("7×24 Peak Grid", c.accentTeal, Modifier.weight(1f))
                 FeatureMiniTag("380d Offline", c.productive, Modifier.weight(1f))
             }
@@ -834,9 +834,9 @@ private fun SlideTrendsAndWrappedShowcase() {
                         color = Color.White.copy(alpha = 0.65f)
                     )
                     Text(
-                        text = "1 day, 17 hrs, 28 min",
+                        text = "08 hrs 36 min",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold, fontFeatureSettings = "tnum"),
-                        color = Color(0xFFF07B78)
+                        color = Color(0xFFFF4567)
                     )
                 }
                 Box(
@@ -964,7 +964,7 @@ private fun SlideQuickSetup(
 
             Spacer(Modifier.height(6.dp))
             Text(
-                text = "Grant Usage Access to match your phone's real screen time, or explore 380 days of Demo Data first.",
+                text = "Grant Usage Access to match your phone's real screen time, or continue and set permissions anytime in Settings.",
                 style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
                 color = c.textSecondary
             )
@@ -1016,20 +1016,6 @@ private fun SlideQuickSetup(
                     text = if (permissions.usageAccessGranted) "Start Live Tracking" else "Continue to REWIND",
                     style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp, fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onPrimary
-                )
-            }
-            OutlinedButton(
-                onClick = onExploreDemo,
-                shape = CircleShape,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 50.dp)
-                    .testTag("onboarding_demo_button")
-            ) {
-                Text(
-                    text = "Explore 380-Day Demo Data",
-                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp),
-                    color = c.textPrimary
                 )
             }
         }

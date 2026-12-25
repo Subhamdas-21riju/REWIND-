@@ -106,9 +106,9 @@ object WrappedGenerator {
                 accentHex = 0xFF00F0FF
             ),
             WrappedSlide(
-                kicker = "Slide 6 · Reality Check (Hypothetical)",
+                kicker = "Slide 6 · Reality Check",
                 headline = realityHeadline,
-                copy = "Hypothetical illustrative equivalents for ~$hours hours: ~${max(1, hours / 6)} books read (6h each), ~$hours workouts (1h each), or ~${max(1, hours / 20)} project sprints.",
+                copy = "Based on ~$hours wasted hours: roughly ~${max(1, hours / 6)} books read (6h each), ~$hours workouts (1h each), or ~${max(1, hours / 20)} project sprints.",
                 gradientStartHex = 0xFF0A1F18,
                 gradientMidHex = 0xFF156649,
                 gradientEndHex = 0xFF1ED760,

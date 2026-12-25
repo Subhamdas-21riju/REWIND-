@@ -40,6 +40,7 @@ object BackupSerializer {
             put("demoModeEnabled", prefs.demoModeEnabled)
             put("capsuleEnabled", prefs.capsuleEnabled)
             put("capsuleAutoSwitch", prefs.capsuleAutoSwitch)
+            put("capsuleAutoHide", prefs.capsuleAutoHide)
             put("capsuleOpacity", prefs.capsuleOpacity.toDouble())
             put("capsuleScale", prefs.capsuleScale.toDouble())
             put("capsuleCorner", prefs.capsuleCorner.name)
@@ -178,6 +179,7 @@ object BackupSerializer {
                 onboardingCompleted = true,
                 capsuleEnabled = p.optBoolean("capsuleEnabled", false),
                 capsuleAutoSwitch = p.optBoolean("capsuleAutoSwitch", true),
+                capsuleAutoHide = p.optBoolean("capsuleAutoHide", true),
                 capsuleOpacity = p.optDouble("capsuleOpacity", 0.88).toFloat().coerceIn(0.45f, 1.0f),
                 capsuleScale = p.optDouble("capsuleScale", 1.0).toFloat().coerceIn(0.8f, 1.25f),
                 capsuleCorner = runCatching { CapsuleCorner.valueOf(p.optString("capsuleCorner", "TOP_RIGHT")) }.getOrDefault(CapsuleCorner.TOP_RIGHT),

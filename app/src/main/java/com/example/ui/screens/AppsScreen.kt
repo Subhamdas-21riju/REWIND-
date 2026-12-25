@@ -55,6 +55,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.AppCategory
@@ -78,9 +79,11 @@ fun AppsScreen(
     getCachedIcon: (String) -> Bitmap? = { null },
     onOpenAppDetail: (String) -> Unit,
     onToggleCapsule: (Boolean) -> Unit,
+    onToggleCapsuleAutoHide: (Boolean) -> Unit = {},
     onUpdateAppCategory: (String, AppCategory) -> Unit,
     onUpdateAppLimit: (String, Int) -> Unit,
     onToggleAppPin: (String, Boolean) -> Unit,
+    topContentPadding: Dp = 0.dp,
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState()
 ) {
@@ -112,7 +115,7 @@ fun AppsScreen(
     LazyColumn(
         state = listState,
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 106.dp)
+        contentPadding = PaddingValues(top = topContentPadding, bottom = 106.dp)
     ) {
         // Live Search Bar
         item(key = "apps_search") {
@@ -225,6 +228,27 @@ fun AppsScreen(
                         Switch(
                             checked = state.preferences.capsuleEnabled,
                             onCheckedChange = onToggleCapsule,
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                                checkedTrackColor = c.accentTeal
+                            )
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    HorizontalDivider(color = c.border)
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Auto Hide", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = c.textPrimary)
+                            Text("Hide from screenshots, recording & full-screen video", style = MaterialTheme.typography.labelSmall, color = c.textSecondary)
+                        }
+                        Switch(
+                            checked = state.preferences.capsuleAutoHide,
+                            onCheckedChange = onToggleCapsuleAutoHide,
                             colors = SwitchDefaults.colors(
                                 checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
                                 checkedTrackColor = c.accentTeal

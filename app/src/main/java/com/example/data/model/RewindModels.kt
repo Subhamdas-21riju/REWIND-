@@ -104,11 +104,13 @@ data class UserPreferences(
     val onboardingCompleted: Boolean = false,
     val capsuleEnabled: Boolean = false,
     val capsuleAutoSwitch: Boolean = true,
+    val capsuleAutoHide: Boolean = true,
     val capsuleOpacity: Float = 0.88f,
     val capsuleScale: Float = 1.0f,
     val capsuleCorner: CapsuleCorner = CapsuleCorner.TOP_RIGHT,
     val capsuleTimerMode: PillTimerMode = PillTimerMode.TODAYS_TOTAL,
-    val lastSyncedAt: Long = 0L
+    val lastSyncedAt: Long = 0L,
+    val wrappedUnlockShown: Boolean = false
 )
 
 @Immutable
