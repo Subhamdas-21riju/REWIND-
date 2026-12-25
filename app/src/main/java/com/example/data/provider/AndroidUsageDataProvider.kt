@@ -33,6 +33,10 @@ class AndroidUsageDataProvider(
     @Volatile
     private var lastKnownForegroundClass: String? = null
     @Volatile
+    private var lastCaptureUiActive: Boolean = false
+    @Volatile
+    private var lastCaptureUiTs: Long = 0L
+    @Volatile
     private var cachedLaunchableApps: Map<String, String> = emptyMap()
     @Volatile
     private var cachedLaunchableAtMs: Long = 0L
@@ -41,6 +45,8 @@ class AndroidUsageDataProvider(
         lastEventTimestampMs = 0L
         lastKnownForegroundPkg = null
         lastKnownForegroundClass = null
+        lastCaptureUiActive = false
+        lastCaptureUiTs = 0L
     }
 
     private val knownWastedKeywords = listOf(
@@ -272,6 +278,19 @@ class AndroidUsageDataProvider(
         )
     }
 
+    private fun isCaptureOrSystemUiPackage(pkg: String, cls: String?): Boolean {
+        val lowerPkg = pkg.lowercase()
+        val lowerCls = cls?.lowercase().orEmpty()
+        if (lowerPkg == "com.android.systemui") return true
+        return lowerPkg.contains("screenshot") ||
+            lowerPkg.contains("smartcapture") ||
+            lowerPkg.contains("screenrecord") ||
+            lowerCls.contains("screenshot") ||
+            lowerCls.contains("smartcapture") ||
+            lowerCls.contains("screenrecord") ||
+            lowerCls.contains("mediaprojection")
+    }
+
     private fun isTransientSystemOverlay(pkg: String): Boolean {
         if (pkg == "android" ||
             pkg == "com.android.systemui" ||
@@ -342,15 +361,22 @@ class AndroidUsageDataProvider(
                 when {
                     isForegroundEvent -> {
                         val pkg = ev.packageName
-                        if (!pkg.isNullOrBlank() && !isTransientSystemOverlay(pkg)) {
-                            latestPkg = pkg
-                            latestClass = ev.className
-                            sawStateEvent = true
+                        if (!pkg.isNullOrBlank()) {
+                            if (isCaptureOrSystemUiPackage(pkg, ev.className)) {
+                                lastCaptureUiActive = true
+                                lastCaptureUiTs = now
+                            } else if (!isTransientSystemOverlay(pkg)) {
+                                lastCaptureUiActive = false
+                                latestPkg = pkg
+                                latestClass = ev.className
+                                sawStateEvent = true
+                            }
                         }
                     }
                     Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
                         (ev.eventType == UsageEvents.Event.SCREEN_NON_INTERACTIVE ||
                             ev.eventType == UsageEvents.Event.KEYGUARD_SHOWN) -> {
+                        lastCaptureUiActive = false
                         latestPkg = null
                         latestClass = null
                         sawStateEvent = true
@@ -379,12 +405,22 @@ class AndroidUsageDataProvider(
         return lastKnownForegroundPkg
     }
 
+    fun isForegroundCaptureOrShadeActive(): Boolean {
+        if (!lastCaptureUiActive) return false
+        return System.currentTimeMillis() - lastCaptureUiTs <= 6_000L
+    }
+
     fun isForegroundFullscreenPlayer(): Boolean {
         val cls = lastKnownForegroundClass?.lowercase() ?: return false
         return cls.contains("fullscreen") ||
             cls.contains("videoplayer") ||
             cls.contains("playeractivity") ||
-            cls.contains("movieactivity")
+            cls.contains("movieactivity") ||
+            cls.contains("watchactivity") ||
+            cls.contains("exoplayer") ||
+            cls.contains("playback") ||
+            cls.contains("streamplayer") ||
+            cls.contains("cinema")
     }
 
     /** Exact live seconds used today for [packageName] directly from UsageStatsManager (matches fetchHistory). */

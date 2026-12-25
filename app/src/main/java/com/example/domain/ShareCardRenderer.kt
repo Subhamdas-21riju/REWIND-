@@ -16,7 +16,7 @@ import java.io.FileOutputStream
 
 object ShareCardRenderer {
 
-    fun renderWrappedCard(isAnnual: Boolean, stats: UsageAggregate): Bitmap {
+    fun renderWrappedCard(isAnnual: Boolean, stats: UsageAggregate, periodTitle: String? = null): Bitmap {
         val width = 1080
         val height = 1080
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
@@ -48,7 +48,8 @@ object ShareCardRenderer {
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             letterSpacing = 0.08f
         }
-        val edition = if (isAnnual) "ANNUAL WRAPPED" else "MONTHLY WRAPPED"
+        val edition = periodTitle?.takeIf { it.isNotBlank() }?.let { "${it.uppercase()} WRAPPED" }
+            ?: if (isAnnual) "ANNUAL WRAPPED" else "MONTHLY WRAPPED"
         canvas.drawText("REWIND · $edition", 78f, 128f, kickerPaint)
 
         val bigPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {

@@ -111,6 +111,8 @@ class RewindRepository(
 
     fun isForegroundFullscreenPlayer(): Boolean = androidProvider.isForegroundFullscreenPlayer()
 
+    fun isForegroundCaptureOrShadeActive(): Boolean = androidProvider.isForegroundCaptureOrShadeActive()
+
     suspend fun ensureDemoSeeded() = withContext(Dispatchers.IO) {
         val existing = usageDao.getDailySummaries("DEMO")
         val existingHourlyCount = usageDao.getAllHourlyUsage("DEMO").size

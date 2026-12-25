@@ -78,7 +78,7 @@ fun WrappedStoryPlayer(
     val slides = wrappedState.slides
     if (slides.isEmpty()) return
 
-    var currentIndex by remember(wrappedState.isAnnual) { mutableIntStateOf(0) }
+    var currentIndex by remember(wrappedState.isAnnual, wrappedState.periodTitle) { mutableIntStateOf(0) }
     var isPaused by remember { mutableStateOf(false) }
     var isHolding by remember { mutableStateOf(false) }
     val slide = slides[currentIndex.coerceIn(0, slides.lastIndex)]
@@ -222,8 +222,10 @@ fun WrappedStoryPlayer(
                             Text("R", color = Color(0xFF09140D), fontWeight = FontWeight.Black, fontSize = 15.sp)
                         }
                         Column {
+                            val headerLabel = wrappedState.periodTitle.takeIf { it.isNotBlank() }
+                                ?: if (wrappedState.isAnnual) "Annual" else "Monthly"
                             Text(
-                                text = "REWIND · ${if (wrappedState.isAnnual) "Annual" else "Monthly"} Wrapped",
+                                text = "REWIND · $headerLabel Wrapped",
                                 style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
                                 color = Color.White
                             )

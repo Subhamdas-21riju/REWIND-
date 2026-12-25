@@ -64,6 +64,7 @@ import com.example.ui.screens.AppsScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.OnboardingScreen
 import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.WrappedHubScreen
 import com.example.ui.screens.WrappedStoryPlayer
 import com.example.ui.theme.RewindTheme
 import com.example.widget.RewindWidgetDestinations
@@ -120,7 +121,7 @@ class MainActivity : ComponentActivity() {
                     }
                     else -> {
                         // Predictive Back: secondary tabs return to Home first
-                        if (state.activeTab != NavTab.HOME && !state.wrappedState.isOpen && state.selectedAppForSheet == null) {
+                        if (state.activeTab != NavTab.HOME && !state.wrappedState.isHubOpen && !state.wrappedState.isOpen && state.selectedAppForSheet == null) {
                             BackHandler { viewModel.selectTab(NavTab.HOME) }
                         }
 
@@ -180,7 +181,7 @@ class MainActivity : ComponentActivity() {
                                             getCachedIcon = viewModel::getCachedAppIcon,
                                             onSelectPreset = viewModel::selectAnalyticsPreset,
                                             onApplyCustomRange = viewModel::applyCustomDateRange,
-                                            onOpenWrapped = viewModel::openWrapped,
+                                            onOpenWrappedHub = viewModel::openWrappedHub,
                                             onOpenAppDetail = viewModel::openAppDetail,
                                             onNavigateToApps = { viewModel.selectTab(NavTab.APPS) },
                                             topContentPadding = topContentPadding,
@@ -291,6 +292,21 @@ class MainActivity : ComponentActivity() {
                                         onChangeCategory = { cat -> viewModel.setAppCategory(app.packageName, cat) },
                                         onChangeLimit = { lim -> viewModel.setAppLimit(app.packageName, lim) },
                                         onTogglePin = { pin -> viewModel.setAppPinned(app.packageName, pin) }
+                                    )
+                                }
+
+                                // Full-Screen Wrapped Hub (Archive + Latest Completed Month)
+                                AnimatedVisibility(
+                                    visible = state.wrappedState.isHubOpen,
+                                    enter = fadeIn(tween(220)) + slideInVertically(tween(240)) { it / 10 },
+                                    exit = fadeOut(tween(180))
+                                ) {
+                                    WrappedHubScreen(
+                                        wrappedState = state.wrappedState,
+                                        yearAggregate = state.yearAggregate,
+                                        onClose = viewModel::closeWrappedHub,
+                                        onOpenMonthSlides = viewModel::openMonthWrapped,
+                                        onOpenAnnualSlides = { viewModel.openWrapped(true) }
                                     )
                                 }
 

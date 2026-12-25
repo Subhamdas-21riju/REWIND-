@@ -3,8 +3,6 @@ package com.example.ui.screens
 import android.app.DatePickerDialog
 import android.graphics.Bitmap
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -13,17 +11,16 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -34,13 +31,11 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.LockOpen
-import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -59,12 +54,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -75,6 +67,7 @@ import com.example.data.model.AppCategory
 import com.example.data.model.DateRangePreset
 import com.example.domain.DurationFormatter
 import com.example.ui.RewindUiState
+import com.example.ui.WrappedState
 import com.example.ui.components.AppBadgeIcon
 import com.example.ui.components.DailyComparisonBarChart
 import com.example.ui.components.GlidingSegmentedRow
@@ -86,14 +79,9 @@ import com.example.ui.components.YearlyTrendLineChart
 import com.example.ui.components.bouncyClickable
 import com.example.ui.components.rememberAppIcon
 import com.example.ui.theme.RewindTheme
-import com.example.ui.theme.WrappedEmerald
-import com.example.ui.theme.WrappedForest
 import com.example.ui.theme.WrappedMagenta
-import com.example.ui.theme.WrappedOrange
-import com.example.ui.theme.WrappedPink
 import com.example.ui.theme.WrappedPurple
 import com.example.ui.theme.WrappedSpotifyGreen
-import com.example.ui.theme.WrappedSurfaceDark
 import com.example.util.DateUtil
 import java.util.Calendar
 
@@ -105,7 +93,7 @@ fun AnalyticsScreen(
     getCachedIcon: (String) -> Bitmap? = { null },
     onSelectPreset: (DateRangePreset) -> Unit,
     onApplyCustomRange: (String, String) -> Unit,
-    onOpenWrapped: (isAnnual: Boolean) -> Unit,
+    onOpenWrappedHub: () -> Unit,
     onOpenAppDetail: (String) -> Unit,
     onNavigateToApps: () -> Unit = {},
     topContentPadding: Dp = 0.dp,
@@ -285,167 +273,14 @@ fun AnalyticsScreen(
         }
         }
 
-        // SPOTIFY-STYLE REWIND WRAPPED TILE (30-Day Unlock Gate)
-        item(key = "analytics_wrapped_tile") {
+        // REWIND WRAPPED CAPSULE BAR (Navigation capsule silhouette with abstract generative design)
+        item(key = "analytics_wrapped_bar") {
             StaggeredEntrance(2) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(26.dp))
-                    .background(WrappedSurfaceDark)
-                    .border(1.dp, Color(0x24FFFFFF), RoundedCornerShape(26.dp))
-            ) {
-                // Decorative geometric blobs
-                Canvas(modifier = Modifier.matchParentSize()) {
-                    drawCircle(
-                        color = WrappedSpotifyGreen.copy(alpha = 0.22f),
-                        radius = size.width * 0.34f,
-                        center = Offset(size.width * 0.90f, size.height * 0.12f)
-                    )
-                    drawCircle(
-                        color = WrappedPink.copy(alpha = 0.24f),
-                        radius = size.width * 0.36f,
-                        center = Offset(size.width * 0.12f, size.height * 0.95f)
-                    )
-                }
-
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.Top
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "REWIND WRAPPED",
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontSize = 10.5.sp,
-                                    letterSpacing = 1.2.sp,
-                                    fontWeight = FontWeight.ExtraBold
-                                ),
-                                color = WrappedSpotifyGreen
-                            )
-                            Spacer(Modifier.height(2.dp))
-                            Text(
-                                text = "Your Screen Time Story",
-                                style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, fontWeight = FontWeight.ExtraBold),
-                                color = Color.White
-                            )
-                        }
-
-                        // Live day-count unlock status pill
-                        Row(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(
-                                    if (wState.isUnlocked) WrappedSpotifyGreen.copy(alpha = 0.18f)
-                                    else Color.White.copy(alpha = 0.14f)
-                                )
-                                .border(
-                                    1.dp,
-                                    if (wState.isUnlocked) WrappedSpotifyGreen.copy(alpha = 0.35f)
-                                    else Color.White.copy(alpha = 0.18f),
-                                    CircleShape
-                                )
-                                .padding(horizontal = 10.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(
-                                imageVector = if (wState.isUnlocked) Icons.Rounded.LockOpen else Icons.Rounded.Lock,
-                                contentDescription = null,
-                                tint = if (wState.isUnlocked) WrappedSpotifyGreen else Color.White,
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Text(
-                                text = if (wState.isUnlocked) "Unlocked" else "${wState.daysTracked}/30d",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = if (wState.isUnlocked) WrappedSpotifyGreen else Color.White
-                            )
-                        }
-                    }
-
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = if (wState.isUnlocked) "Tap a story card to watch your Wrapped."
-                        else "Unlocks automatically after 30 days of tracked usage.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color.White.copy(alpha = 0.75f)
-                    )
-
-                    if (!wState.isUnlocked) {
-                        val left = (30 - wState.daysTracked).coerceAtLeast(0)
-                        val pctTarget = (wState.daysTracked / 30f).coerceIn(0f, 1f)
-                        val pctAnim by animateFloatAsState(
-                            targetValue = pctTarget,
-                            animationSpec = spring(dampingRatio = 0.78f, stiffness = 360f),
-                            label = "wrappedUnlockPct"
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(Color.White.copy(alpha = 0.08f))
-                                .padding(10.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text("1-Month Unlock Progress", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = Color.White)
-                                Text("$left day${if (left == 1) "" else "s"} left", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = WrappedSpotifyGreen)
-                            }
-                            Spacer(Modifier.height(6.dp))
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(6.dp)
-                                    .clip(CircleShape)
-                                    .background(Color.White.copy(alpha = 0.16f))
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth(pctAnim)
-                                        .fillMaxHeight()
-                                        .clip(CircleShape)
-                                        .background(WrappedSpotifyGreen)
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(Modifier.height(12.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        WrappedPosterCard(
-                            eyebrow = DateUtil.currentMonthName().uppercase(),
-                            title = "Monthly\nWrapped",
-                            stat = if (wState.isUnlocked) "${DurationFormatter.formatMinutes(state.monthAggregate.wastedMinutes)} lost" else "Locked",
-                            brush = Brush.linearGradient(listOf(WrappedForest, WrappedEmerald, WrappedSpotifyGreen)),
-                            fabBg = WrappedSpotifyGreen,
-                            fabTint = Color(0xFF09140D),
-                            unlocked = wState.isUnlocked,
-                            onClick = { onOpenWrapped(false) },
-                            modifier = Modifier.weight(1f).testTag("wrapped_monthly_poster")
-                        )
-                        WrappedPosterCard(
-                            eyebrow = "${DateUtil.currentYear()} EDITION",
-                            title = "Annual\nWrapped",
-                            stat = if (wState.isUnlocked) "${DurationFormatter.formatMinutes(state.yearAggregate.wastedMinutes)} lost" else "Locked",
-                            brush = Brush.linearGradient(listOf(WrappedPurple, WrappedMagenta, WrappedOrange)),
-                            fabBg = Color.White,
-                            fabTint = Color(0xFF121212),
-                            unlocked = wState.isUnlocked,
-                            onClick = { onOpenWrapped(true) },
-                            modifier = Modifier.weight(1f).testTag("wrapped_annual_poster")
-                        )
-                    }
-                }
+                WrappedCapsuleBar(
+                    wrappedState = wState,
+                    onClick = onOpenWrappedHub
+                )
             }
-        }
         }
 
         // Classification Balance Donut
@@ -673,76 +508,151 @@ private fun RegretStatCell(label: String, value: String, modifier: Modifier = Mo
 }
 
 @Composable
-private fun WrappedPosterCard(
-    eyebrow: String,
-    title: String,
-    stat: String,
-    brush: Brush,
-    fabBg: Color,
-    fabTint: Color,
-    unlocked: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
+private fun WrappedCapsuleBar(
+    wrappedState: WrappedState,
+    onClick: () -> Unit
 ) {
+    val subtitleText = if (wrappedState.isUnlocked) {
+        val latestName = wrappedState.latestEndedMonth?.monthTitle ?: DateUtil.currentMonthName()
+        "$latestName ready · Tap for archive"
+    } else {
+        "Unlock countdown · ${wrappedState.daysTracked}/30d"
+    }
+
     Box(
-        modifier = modifier
-            .height(142.dp)
-            .graphicsLayer { alpha = if (unlocked) 1f else 0.72f }
-            .clip(RoundedCornerShape(20.dp))
-            .background(brush)
-            .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(20.dp))
-            .bouncyClickable(pressedScale = 0.96f, onClick = onClick)
-            .padding(13.dp)
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 68.dp)
+            .clip(CircleShape)
+            .background(Color(0xFF0C1018))
+            .border(1.dp, Color.White.copy(alpha = 0.20f), CircleShape)
+            .bouncyClickable(pressedScale = 0.965f, onClick = onClick)
+            .testTag("analytics_wrapped_bar")
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
+        Canvas(modifier = Modifier.matchParentSize()) {
+            // Abstract layered aurora waves inside the capsule silhouette
             drawCircle(
-                color = Color.White.copy(alpha = 0.16f),
-                radius = 44.dp.toPx(),
-                center = Offset(size.width * 0.92f, size.height * 0.88f),
-                style = Stroke(width = 10.dp.toPx(), cap = StrokeCap.Round)
+                brush = Brush.radialGradient(
+                    colors = listOf(WrappedPurple.copy(alpha = 0.55f), Color.Transparent),
+                    center = Offset(size.width * 0.16f, size.height * 0.20f),
+                    radius = size.width * 0.34f
+                ),
+                center = Offset(size.width * 0.16f, size.height * 0.20f),
+                radius = size.width * 0.34f
             )
-        }
-        Column(
-            modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column {
-                Text(
-                    text = eyebrow,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.8.sp),
-                    color = Color.White.copy(alpha = 0.88f)
-                )
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold, lineHeight = 19.sp),
-                    color = Color.White
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(WrappedMagenta.copy(alpha = 0.42f), Color.Transparent),
+                    center = Offset(size.width * 0.56f, size.height * 0.95f),
+                    radius = size.width * 0.32f
+                ),
+                center = Offset(size.width * 0.56f, size.height * 0.95f),
+                radius = size.width * 0.32f
+            )
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(WrappedSpotifyGreen.copy(alpha = 0.45f), Color.Transparent),
+                    center = Offset(size.width * 0.88f, size.height * 0.15f),
+                    radius = size.width * 0.30f
+                ),
+                center = Offset(size.width * 0.88f, size.height * 0.15f),
+                radius = size.width * 0.30f
+            )
+
+            val wave = Path().apply {
+                moveTo(0f, size.height * 0.72f)
+                cubicTo(
+                    size.width * 0.28f, size.height * 0.12f,
+                    size.width * 0.62f, size.height * 1.10f,
+                    size.width, size.height * 0.34f
                 )
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            drawPath(
+                path = wave,
+                brush = Brush.horizontalGradient(
+                    listOf(
+                        WrappedSpotifyGreen.copy(alpha = 0.55f),
+                        Color(0xFF38BDF8).copy(alpha = 0.48f),
+                        WrappedMagenta.copy(alpha = 0.55f)
+                    )
+                ),
+                style = Stroke(width = 3.dp.toPx())
+            )
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 68.dp)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(
+                        Brush.linearGradient(
+                            listOf(WrappedSpotifyGreen, Color(0xFF2563EB), WrappedMagenta)
+                        )
+                    )
+                    .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape),
+                contentAlignment = Alignment.Center
             ) {
+                Icon(
+                    imageVector = Icons.Rounded.AutoAwesome,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(19.dp)
+                )
+            }
+
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = stat,
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"),
+                    text = "REWIND WRAPPED",
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 1.sp
+                    ),
                     color = Color.White
                 )
-                Box(
-                    modifier = Modifier
-                        .size(30.dp)
-                        .clip(CircleShape)
-                        .background(if (unlocked) fabBg else Color.White.copy(alpha = 0.22f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = if (unlocked) Icons.Rounded.PlayArrow else Icons.Rounded.Lock,
-                        contentDescription = null,
-                        tint = if (unlocked) fabTint else Color.White,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
+                Text(
+                    text = subtitleText,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 11.5.sp,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = Color.White.copy(alpha = 0.80f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.14f))
+                    .border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+                    .padding(start = 11.dp, end = 7.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = if (wrappedState.isUnlocked) "Open" else "${wrappedState.daysTracked}/30d",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = if (wrappedState.isUnlocked) WrappedSpotifyGreen else Color.White
+                )
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = if (wrappedState.isUnlocked) WrappedSpotifyGreen else Color.White,
+                    modifier = Modifier.size(16.dp)
+                )
             }
         }
     }

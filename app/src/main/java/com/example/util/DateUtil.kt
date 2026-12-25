@@ -147,4 +147,16 @@ object DateUtil {
     }
 
     fun formatKeyFromMillis(millis: Long): String = keyFormat.format(Date(millis))
+
+    fun currentYearMonth(): String = SimpleDateFormat("yyyy-MM", Locale.US).format(Date())
+
+    fun formatYearMonthTitle(yearMonth: String): String {
+        val parsed = runCatching { SimpleDateFormat("yyyy-MM", Locale.US).parse(yearMonth) }.getOrNull() ?: return yearMonth
+        return SimpleDateFormat("MMMM yyyy", Locale.US).format(parsed)
+    }
+
+    fun formatYearMonthName(yearMonth: String): String {
+        val parsed = runCatching { SimpleDateFormat("yyyy-MM", Locale.US).parse(yearMonth) }.getOrNull() ?: return yearMonth
+        return monthLongFormat.format(parsed)
+    }
 }

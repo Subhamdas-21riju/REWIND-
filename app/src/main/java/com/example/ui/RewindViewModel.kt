@@ -51,12 +51,31 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 @Immutable
+data class MonthlyWrappedSummary(
+    val yearMonth: String,
+    val monthTitle: String,
+    val shortTitle: String,
+    val stats: UsageAggregate,
+    val previousStats: UsageAggregate? = null
+)
+
+sealed interface WrappedSelection {
+    data class Month(val yearMonth: String) : WrappedSelection
+    data object Annual : WrappedSelection
+}
+
+@Immutable
 data class WrappedState(
+    val isHubOpen: Boolean = false,
     val isOpen: Boolean = false,
-    val isAnnual: Boolean = true,
+    val isAnnual: Boolean = false,
+    val periodTitle: String = "",
     val slides: List<WrappedSlide> = emptyList(),
     val stats: UsageAggregate? = null,
-    val daysTracked: Int = 0
+    val daysTracked: Int = 0,
+    val latestEndedMonth: MonthlyWrappedSummary? = null,
+    val previousMonths: List<MonthlyWrappedSummary> = emptyList(),
+    val annualUnlocked: Boolean = false
 ) {
     val isUnlocked: Boolean get() = daysTracked >= 30
 }
@@ -103,7 +122,8 @@ class RewindViewModel(
     private val customRange = MutableStateFlow<Pair<String?, String?>>(null to null)
     private val roastVariant = MutableStateFlow(0)
     private val selectedAppPkg = MutableStateFlow<String?>(null)
-    private val wrappedOpen = MutableStateFlow<Boolean?>(null) // null=closed, true=annual, false=monthly
+    private val wrappedHubOpen = MutableStateFlow(false)
+    private val wrappedSelection = MutableStateFlow<WrappedSelection?>(null)
     private val permissionsState = MutableStateFlow(PermissionHelper.snapshot(application))
     private val importStatus = MutableStateFlow<Pair<Boolean, String?>>(false to null)
     private var lastAutoSyncElapsedMs: Long = 0L
@@ -112,11 +132,12 @@ class RewindViewModel(
     val toastEvent: SharedFlow<String> = _toastEvent.asSharedFlow()
 
     private val metaExtras = combine(
-        wrappedOpen,
+        wrappedHubOpen,
+        wrappedSelection,
         permissionsState,
         importStatus
-    ) { wOpen, perms, imp ->
-        MetaExtraSnapshot(wOpen, perms, imp.first, imp.second)
+    ) { hubOpen, selection, perms, imp ->
+        MetaExtraSnapshot(hubOpen, selection, perms, imp.first, imp.second)
     }
 
     private val dataFlow = combine(
@@ -187,6 +208,46 @@ class RewindViewModel(
         )
         val trend = UsageAggregator.monthlyTrend(data.apps, data.usage, 12)
 
+        val currentYm = DateUtil.currentYearMonth()
+        val keysByMonth = sortedKeys.groupBy { dk -> dk.take(7) }
+        val endedMonthEntries = keysByMonth.entries
+            .filter { (ym, _) -> ym.length == 7 && ym < currentYm }
+            .sortedBy { it.key }
+        val monthlySummariesAsc = mutableListOf<MonthlyWrappedSummary>()
+        var prevEndedAgg: UsageAggregate? = null
+        endedMonthEntries.forEach { (ym, keys) ->
+            val mAgg = UsageAggregator.aggregatePreGrouped(data.apps, appMap, unlocksMap, usageByDate, keys)
+            monthlySummariesAsc.add(
+                MonthlyWrappedSummary(
+                    yearMonth = ym,
+                    monthTitle = DateUtil.formatYearMonthTitle(ym),
+                    shortTitle = DateUtil.formatYearMonthName(ym),
+                    stats = mAgg,
+                    previousStats = prevEndedAgg
+                )
+            )
+            prevEndedAgg = mAgg
+        }
+        val isMonthUnlocked = sortedKeys.size >= 30
+        val effectiveSummaries = when {
+            !isMonthUnlocked -> emptyList()
+            monthlySummariesAsc.isNotEmpty() -> monthlySummariesAsc
+            else -> listOf(
+                MonthlyWrappedSummary(
+                    yearMonth = currentYm,
+                    monthTitle = DateUtil.formatYearMonthTitle(currentYm),
+                    shortTitle = DateUtil.formatYearMonthName(currentYm),
+                    stats = monthAgg,
+                    previousStats = prevMonthAgg
+                )
+            )
+        }
+        val latestEndedMonth = effectiveSummaries.lastOrNull()
+        val previousEndedMonths = if (effectiveSummaries.size > 1) {
+            effectiveSummaries.dropLast(1).asReversed()
+        } else emptyList()
+        val annualUnlocked = endedMonthEntries.size >= 12 || sortedKeys.size >= 365
+
         AggregatedSnapshot(
             data = data,
             preset = preset,
@@ -202,7 +263,10 @@ class RewindViewModel(
             monthAgg = monthAgg,
             prevMonthAgg = prevMonthAgg,
             regret = regret,
-            trend = trend
+            trend = trend,
+            latestEndedMonth = latestEndedMonth,
+            previousEndedMonths = previousEndedMonths,
+            annualUnlocked = annualUnlocked
         )
     }.flowOn(Dispatchers.Default)
 
@@ -230,11 +294,38 @@ class RewindViewModel(
         } else emptyList()
 
         val daysTracked = agg.sortedKeys.size
-        val wIsAnnual = meta.wrappedOpen ?: true
-        val wStats = if (wIsAnnual) agg.yearAgg else agg.monthAgg
-        val wPrevStats = if (!wIsAnnual) agg.prevMonthAgg else null
-        val wSlides = if (meta.wrappedOpen != null) {
-            WrappedGenerator.generate(isAnnual = wIsAnnual, stats = wStats, previousStats = wPrevStats)
+        val selection = meta.wrappedSelection
+        val selectedMonthSummary = when (selection) {
+            is WrappedSelection.Month -> {
+                if (agg.latestEndedMonth?.yearMonth == selection.yearMonth) agg.latestEndedMonth
+                else agg.previousEndedMonths.firstOrNull { it.yearMonth == selection.yearMonth }
+                    ?: agg.latestEndedMonth
+            }
+            else -> null
+        }
+        val wIsAnnual = selection is WrappedSelection.Annual
+        val wPeriodTitle = when (selection) {
+            is WrappedSelection.Annual -> "${DateUtil.currentYear()} Annual"
+            is WrappedSelection.Month -> selectedMonthSummary?.monthTitle
+                ?: DateUtil.formatYearMonthTitle(selection.yearMonth)
+            null -> ""
+        }
+        val wStats = when (selection) {
+            is WrappedSelection.Annual -> agg.yearAgg
+            is WrappedSelection.Month -> selectedMonthSummary?.stats ?: agg.monthAgg
+            null -> null
+        }
+        val wPrevStats = when (selection) {
+            is WrappedSelection.Month -> selectedMonthSummary?.previousStats
+            else -> null
+        }
+        val wSlides = if (selection != null && wStats != null) {
+            WrappedGenerator.generate(
+                isAnnual = wIsAnnual,
+                stats = wStats,
+                previousStats = wPrevStats,
+                periodTitle = wPeriodTitle
+            )
         } else emptyList()
 
         RewindUiState(
@@ -263,11 +354,16 @@ class RewindViewModel(
             selectedAppForSheet = selectedApp,
             selectedAppHistory = selectedHistory,
             wrappedState = WrappedState(
-                isOpen = meta.wrappedOpen != null,
+                isHubOpen = meta.wrappedHubOpen,
+                isOpen = selection != null,
                 isAnnual = wIsAnnual,
+                periodTitle = wPeriodTitle,
                 slides = wSlides,
                 stats = wStats,
-                daysTracked = daysTracked
+                daysTracked = daysTracked,
+                latestEndedMonth = agg.latestEndedMonth,
+                previousMonths = agg.previousEndedMonths,
+                annualUnlocked = agg.annualUnlocked
             ),
             importStatusMessage = meta.importMessage,
             importInProgress = meta.importInProgress,
@@ -294,10 +390,14 @@ class RewindViewModel(
                     prefs.onboardingCompleted &&
                     !prefs.wrappedUnlockShown &&
                     agg.sortedKeys.size >= 30 &&
-                    wrappedOpen.value == null
+                    wrappedSelection.value == null
                 ) {
                     repository.setWrappedUnlockShown(true)
-                    wrappedOpen.value = false
+                    val targetYm = agg.latestEndedMonth?.yearMonth
+                    if (targetYm != null) {
+                        wrappedHubOpen.value = true
+                        wrappedSelection.value = WrappedSelection.Month(targetYm)
+                    }
                 }
             }
         }
@@ -358,7 +458,8 @@ class RewindViewModel(
     }
 
     fun openYearAnalyticsFromWidget() {
-        wrappedOpen.value = null
+        wrappedHubOpen.value = false
+        wrappedSelection.value = null
         selectedAppPkg.value = null
         analyticsPreset.value = DateRangePreset.YEAR
         activeTab.value = NavTab.ANALYTICS
@@ -492,6 +593,25 @@ class RewindViewModel(
         }
     }
 
+    fun openWrappedHub() {
+        wrappedHubOpen.value = true
+    }
+
+    fun closeWrappedHub() {
+        wrappedSelection.value = null
+        wrappedHubOpen.value = false
+    }
+
+    fun openMonthWrapped(yearMonth: String) {
+        val st = uiState.value.wrappedState
+        if (!st.isUnlocked) {
+            val left = (30 - st.daysTracked).coerceAtLeast(1)
+            viewModelScope.launch { _toastEvent.emit("Unlocks after 30 days tracked ($left days left)") }
+            return
+        }
+        wrappedSelection.value = WrappedSelection.Month(yearMonth)
+    }
+
     fun openWrapped(isAnnual: Boolean) {
         val st = uiState.value.wrappedState
         if (!st.isUnlocked) {
@@ -499,11 +619,20 @@ class RewindViewModel(
             viewModelScope.launch { _toastEvent.emit("Unlocks after 30 days tracked ($left days left)") }
             return
         }
-        wrappedOpen.value = isAnnual
+        if (isAnnual) {
+            if (!st.annualUnlocked) {
+                viewModelScope.launch { _toastEvent.emit("Annual Wrapped unlocks after completing the year") }
+                return
+            }
+            wrappedSelection.value = WrappedSelection.Annual
+        } else {
+            val latestYm = st.latestEndedMonth?.yearMonth ?: DateUtil.currentYearMonth()
+            wrappedSelection.value = WrappedSelection.Month(latestYm)
+        }
     }
 
     fun closeWrapped() {
-        wrappedOpen.value = null
+        wrappedSelection.value = null
     }
 
     fun shareWrappedCard() {
@@ -511,11 +640,14 @@ class RewindViewModel(
         val stats = st.stats ?: return
         val ctx = getApplication<Application>()
         viewModelScope.launch {
-            val bmp = ShareCardRenderer.renderWrappedCard(st.isAnnual, stats)
+            val periodLabel = st.periodTitle.takeIf { it.isNotBlank() }
+            val bmp = ShareCardRenderer.renderWrappedCard(st.isAnnual, stats, periodLabel)
+            val slug = periodLabel?.lowercase()?.replace(Regex("[^a-z0-9]+"), "-")?.trim('-')
+                ?: if (st.isAnnual) "annual" else "monthly"
             val ok = ShareCardRenderer.shareBitmap(
                 ctx,
                 bmp,
-                if (st.isAnnual) "rewind-wrapped-annual.png" else "rewind-wrapped-monthly.png"
+                "rewind-wrapped-$slug.png"
             )
             if (!ok) _toastEvent.emit("Could not share card image")
         }
@@ -581,11 +713,15 @@ class RewindViewModel(
         val monthAgg: UsageAggregate,
         val prevMonthAgg: UsageAggregate?,
         val regret: RegretSummary,
-        val trend: List<MonthlyTrendPoint>
+        val trend: List<MonthlyTrendPoint>,
+        val latestEndedMonth: MonthlyWrappedSummary?,
+        val previousEndedMonths: List<MonthlyWrappedSummary>,
+        val annualUnlocked: Boolean
     )
 
     private data class MetaExtraSnapshot(
-        val wrappedOpen: Boolean?,
+        val wrappedHubOpen: Boolean,
+        val wrappedSelection: WrappedSelection?,
         val permissions: PermissionStatusSnapshot,
         val importInProgress: Boolean,
         val importMessage: String?

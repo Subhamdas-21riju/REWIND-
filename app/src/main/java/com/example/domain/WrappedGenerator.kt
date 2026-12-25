@@ -21,7 +21,8 @@ object WrappedGenerator {
     fun generate(
         isAnnual: Boolean,
         stats: UsageAggregate,
-        previousStats: UsageAggregate? = null
+        previousStats: UsageAggregate? = null,
+        periodTitle: String? = null
     ): List<WrappedSlide> {
         val periodLabel = if (isAnnual) "Year" else "Month"
         val wastedDays = stats.wastedMinutes / 1440f
@@ -58,10 +59,12 @@ object WrappedGenerator {
         }
 
         val trimReclaimDays = String.format("%.1f", (30f * 365f) / 1440f)
+        val slide1Kicker = periodTitle?.takeIf { it.isNotBlank() }?.let { "Slide 1 · $it Wrapped" }
+            ?: "Slide 1 · Your Digital $periodLabel"
 
         return listOf(
             WrappedSlide(
-                kicker = "Slide 1 · Your Digital $periodLabel",
+                kicker = slide1Kicker,
                 headline = DurationFormatter.formatMinutes(stats.totalMinutes),
                 copy = "Total screen time across ${stats.daysCount} days. ${DurationFormatter.formatMinutes(stats.wastedMinutes)} (${stats.wastedPercent}%) went to wasted apps, while ${DurationFormatter.formatMinutes(stats.productiveMinutes)} stayed productive.",
                 gradientStartHex = 0xFF0D0D0D,

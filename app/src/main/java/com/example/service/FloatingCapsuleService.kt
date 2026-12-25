@@ -94,6 +94,21 @@ class FloatingCapsuleService : Service() {
     private var tickJob: Job? = null
     private var observerJob: Job? = null
     private var screenReceiverRegistered = false
+    private var displayListenerRegistered = false
+
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) {
+            serviceScope.launch { evaluateForegroundAsync() }
+        }
+
+        override fun onDisplayChanged(displayId: Int) {
+            serviceScope.launch { evaluateForegroundAsync() }
+        }
+
+        override fun onDisplayRemoved(displayId: Int) {
+            serviceScope.launch { evaluateForegroundAsync() }
+        }
+    }
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -128,6 +143,7 @@ class FloatingCapsuleService : Service() {
         if (rootView == null) {
             isScreenInteractive = checkDeviceUnlockedAndAwake()
             registerScreenReceiver()
+            registerDisplayWatcher()
             createOverlay()
             observeState()
             startWatcher()
@@ -140,6 +156,13 @@ class FloatingCapsuleService : Service() {
         applyVisualPreferences(forceCorner = false)
         refreshDisplay()
         serviceScope.launch { evaluateForegroundAsync() }
+    }
+
+    private fun registerDisplayWatcher() {
+        if (displayListenerRegistered) return
+        val dm = getSystemService(DisplayManager::class.java) ?: return
+        dm.registerDisplayListener(displayListener, null)
+        displayListenerRegistered = true
     }
 
     private fun registerScreenReceiver() {
@@ -233,8 +256,7 @@ class FloatingCapsuleService : Service() {
         val dm = resources.displayMetrics
         val marginPx = dp(12)
         val baseFlags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
-            if (currentPrefs.capsuleAutoHide) WindowManager.LayoutParams.FLAG_SECURE else 0
+            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -443,8 +465,7 @@ class FloatingCapsuleService : Service() {
 
         val lp = layoutParams ?: return
         val desiredFlags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
-            if (autoHide) WindowManager.LayoutParams.FLAG_SECURE else 0
+            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
         val flagsChanged = lp.flags != desiredFlags
         if (flagsChanged) {
             lp.flags = desiredFlags
@@ -469,17 +490,25 @@ class FloatingCapsuleService : Service() {
         if (!currentPrefs.capsuleAutoHide) return false
         if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) return true
         val repo = (application as? RewindApplication)?.container?.repository
+        if (repo?.isForegroundCaptureOrShadeActive() == true) return true
+        if (repo?.isForegroundFullscreenPlayer() == true) return true
         val am = getSystemService(AudioManager::class.java)
-        if (repo?.isForegroundFullscreenPlayer() == true && am?.isMusicActive == true) return true
+        if (am?.isMusicActive == true && resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) return true
         val dm = getSystemService(DisplayManager::class.java)
         val hasCaptureDisplay = dm?.displays?.any { d ->
-            d.displayId != Display.DEFAULT_DISPLAY &&
-                d.state != Display.STATE_OFF &&
-                (d.flags and Display.FLAG_PRESENTATION) == 0 &&
-                (d.name?.contains("record", ignoreCase = true) == true ||
-                    d.name?.contains("projection", ignoreCase = true) == true ||
-                    d.name?.contains("cast", ignoreCase = true) == true ||
-                    d.name?.contains("mirror", ignoreCase = true) == true)
+            if (d.displayId == Display.DEFAULT_DISPLAY || d.state == Display.STATE_OFF) return@any false
+            if ((d.flags and Display.FLAG_PRESENTATION) != 0) return@any false
+            val lowerName = d.name?.lowercase().orEmpty()
+            val isPhysicalSubDisplay = lowerName.contains("built-in") || lowerName.contains("cover")
+            !isPhysicalSubDisplay && (
+                lowerName.contains("record") ||
+                    lowerName.contains("projection") ||
+                    lowerName.contains("cast") ||
+                    lowerName.contains("mirror") ||
+                    lowerName.contains("virtual") ||
+                    lowerName.contains("screen") ||
+                    (d.flags and Display.FLAG_PRIVATE) != 0
+                )
         } == true
         return hasCaptureDisplay
     }
@@ -524,6 +553,10 @@ class FloatingCapsuleService : Service() {
 
         val nowElapsed = SystemClock.elapsedRealtime()
         if (matchedApp == null) {
+            if (shouldAutoHideOverlay()) {
+                hidePillImmediately()
+                return
+            }
             // Brief 1.6s grace period prevents transient overlays/popups from hiding an active pill
             val shouldKeepTransient = activeTrackedPackage != null &&
                 (nowElapsed - lastMatchedForegroundMs) < 1_600L
@@ -682,6 +715,10 @@ class FloatingCapsuleService : Service() {
     override fun onDestroy() {
         tickJob?.cancel()
         observerJob?.cancel()
+        if (displayListenerRegistered) {
+            runCatching { getSystemService(DisplayManager::class.java)?.unregisterDisplayListener(displayListener) }
+            displayListenerRegistered = false
+        }
         if (screenReceiverRegistered) {
             runCatching { unregisterReceiver(screenReceiver) }
             screenReceiverRegistered = false
