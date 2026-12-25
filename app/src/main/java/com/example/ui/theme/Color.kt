@@ -50,28 +50,28 @@ val LightBorderStrong = Color(0x26006EE6)
 val LightNavGlass = Color(0xE6F4F8FE)
 val LightNavPill = Color(0x24006EE6)
 
-// Dark Theme Surfaces (Midnight Sapphire Companion)
-val DarkBg = Color(0xFF090F1A)
-val DarkSurfaceGlass = Color(0xE0111B2E)
-val DarkSurfaceSolid = Color(0xFF111B2E)
-val DarkSurfaceMuted = Color(0xFF19263E)
-val DarkTextPrimary = Color(0xFFF1F5FA)
-val DarkTextSecondary = Color(0xFF9FB0C7)
-val DarkTextTertiary = Color(0xFF6A7D99)
-val DarkBorder = Color(0x16FFFFFF)
-val DarkBorderStrong = Color(0x2A38BDF8)
-val DarkNavGlass = Color(0xE0121D32)
-val DarkNavPill = Color(0x2E38BDF8)
+// Dark Theme Surfaces (Neutral Carbon Obsidian — Zero Blue Cast)
+val DarkBg = Color(0xFF0B0C0E)
+val DarkSurfaceGlass = Color(0xEA16181D)
+val DarkSurfaceSolid = Color(0xFF15171B)
+val DarkSurfaceMuted = Color(0xFF20232A)
+val DarkTextPrimary = Color(0xFFF3F4F6)
+val DarkTextSecondary = Color(0xFFA1A7B3)
+val DarkTextTertiary = Color(0xFF6E7582)
+val DarkBorder = Color(0x17FFFFFF)
+val DarkBorderStrong = Color(0x2BFFFFFF)
+val DarkNavGlass = Color(0xD817191E)
+val DarkNavPill = Color(0x22FFFFFF)
 
-// Wrapped & Hero Accent Constants (Harmonized with Ice Blue & Nordic Sage)
-val WrappedSpotifyGreen = Color(0xFF38BDF8)
-val WrappedSurfaceDark = Color(0xFF0B1528)
-val WrappedPink = Color(0xFF3B82F6)
-val WrappedOrange = Color(0xFF0EA5E9)
-val WrappedPurple = Color(0xFF1E3A8A)
-val WrappedForest = Color(0xFF0E4D48)
+// Wrapped & Hero Accent Constants (Clean Graphite & Nordic Accents)
+val WrappedSpotifyGreen = Color(0xFF38C6B4)
+val WrappedSurfaceDark = Color(0xFF14161B)
+val WrappedPink = Color(0xFFE06D6A)
+val WrappedOrange = Color(0xFF2A9D8F)
+val WrappedPurple = Color(0xFF20242C)
+val WrappedForest = Color(0xFF133E3A)
 val WrappedEmerald = Color(0xFF2A9D8F)
-val WrappedMagenta = Color(0xFF2563EB)
+val WrappedMagenta = Color(0xFF3A4454)
 
 @Immutable
 data class RewindExtraColors(
@@ -142,23 +142,23 @@ val DarkExtraColors = RewindExtraColors(
     border = DarkBorder,
     borderStrong = DarkBorderStrong,
     navGlass = DarkNavGlass,
-    navBorder = Color(0x2438BDF8),
+    navBorder = Color(0x24FFFFFF),
     navPill = DarkNavPill,
-    productive = Color(0xFF4FD1C5),
+    productive = Color(0xFF3CC2B2),
     productiveBg = ProductiveGreenBgDark,
-    neutral = Color(0xFF8AA7CC),
+    neutral = Color(0xFF8AA3C4),
     neutralBg = NeutralSlateBgDark,
-    wasted = Color(0xFFF28482),
+    wasted = Color(0xFFF07B78),
     wastedBg = WastedRedBgDark,
     warning = Color(0xFFF3BA63),
     warningBg = WarningAmberBgDark,
     harsh = Color(0xFFF39A7D),
     harshBg = HarshOrangeBgDark,
-    accentTeal = Color(0xFF38BDF8),
-    accentBlue = Color(0xFF60A5FA),
-    accentSoft = Color(0x2438BDF8),
-    meshTopLeft = Color(0x240EA5E9),
-    meshTopRight = Color(0x1E2563EB)
+    accentTeal = Color(0xFF3CC2B2),
+    accentBlue = Color(0xFF829EC2),
+    accentSoft = Color(0x18FFFFFF),
+    meshTopLeft = Color(0x0AFFFFFF),
+    meshTopRight = Color(0x06FFFFFF)
 )
 
 val LocalRewindColors = staticCompositionLocalOf { LightExtraColors }

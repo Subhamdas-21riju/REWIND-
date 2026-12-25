@@ -6,20 +6,18 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -29,22 +27,28 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.NavTab
 import com.example.ui.RewindViewModel
 import com.example.ui.components.FloatingGlassNavCapsule
+import com.example.ui.components.LayerOriginHolder
 import com.example.ui.components.RewindMeshBackground
 import com.example.ui.components.RewindTopBar
 import com.example.ui.components.rememberAppIcon
@@ -112,30 +116,42 @@ class MainActivity : ComponentActivity() {
                             BackHandler { viewModel.selectTab(NavTab.HOME) }
                         }
 
-                        Box(modifier = Modifier.fillMaxSize()) {
-                            RewindMeshBackground {
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .statusBarsPadding()
-                                            .padding(horizontal = 14.dp)
-                                            .widthIn(max = 560.dp)
-                                            .align(Alignment.TopCenter)
-                                    ) {
-                                        RewindTopBar(
-                                            isDemoMode = state.preferences.demoModeEnabled,
-                                            onSyncClick = viewModel::triggerSync
-                                        )
-                                        Spacer(Modifier.height(8.dp))
+                        val backdropLayer = rememberGraphicsLayer()
+                        val backdropOrigin = remember { LayerOriginHolder() }
+                        val saveableStateHolder = rememberSaveableStateHolder()
 
-                                        AnimatedContent(
-                                            targetState = state.activeTab,
-                                            modifier = Modifier.weight(1f),
-                                            transitionSpec = {
-                                                (fadeIn(tween(130)) + slideInVertically(tween(130)) { it / 80 }) togetherWith fadeOut(tween(80))
-                                            },
-                                            label = "tabTransition"
-                                        ) { tab ->
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            RewindMeshBackground(
+                                modifier = Modifier
+                                    .onGloballyPositioned { backdropOrigin.offset = it.positionInRoot() }
+                                    .drawWithContent {
+                                        backdropLayer.record {
+                                            this@drawWithContent.drawContent()
+                                        }
+                                        drawLayer(backdropLayer)
+                                    }
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .statusBarsPadding()
+                                        .padding(horizontal = 14.dp)
+                                        .widthIn(max = 560.dp)
+                                        .align(Alignment.TopCenter)
+                                ) {
+                                    RewindTopBar(
+                                        isDemoMode = state.preferences.demoModeEnabled,
+                                        onSyncClick = viewModel::triggerSync
+                                    )
+                                    Spacer(Modifier.height(8.dp))
+
+                                    Crossfade(
+                                        targetState = state.activeTab,
+                                        modifier = Modifier.weight(1f),
+                                        animationSpec = tween(140),
+                                        label = "tabCrossfade"
+                                    ) { tab ->
+                                        saveableStateHolder.SaveableStateProvider(tab.name) {
                                             when (tab) {
                                                 NavTab.HOME -> HomeScreen(
                                                     state = state,
@@ -189,11 +205,14 @@ class MainActivity : ComponentActivity() {
                                         }
                                     }
                                 }
+                            }
 
-                            // Lightweight Tinted Ice-Glass Floating Bottom Navigation Capsule
+                            // Frosted Glass Floating Bottom Navigation Capsule with real-time backdrop blur
                             FloatingGlassNavCapsule(
                                 activeTab = state.activeTab,
                                 onSelectTab = viewModel::selectTab,
+                                backdropLayer = backdropLayer,
+                                backdropOrigin = backdropOrigin,
                                 modifier = Modifier.align(Alignment.BottomCenter)
                             )
 

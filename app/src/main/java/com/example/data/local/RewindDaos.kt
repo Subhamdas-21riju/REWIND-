@@ -35,6 +35,9 @@ interface AppMetaDao {
 
     @Query("DELETE FROM app_meta WHERE packageName NOT IN (SELECT DISTINCT packageName FROM daily_usage WHERE source = 'LIVE')")
     suspend fun clearNonLiveApps()
+
+    @Query("DELETE FROM app_meta")
+    suspend fun clearAll()
 }
 
 @Dao
@@ -119,4 +122,7 @@ interface SyncQueueDao {
 
     @Query("DELETE FROM sync_queue WHERE synced = 1 AND timestamp < :olderThan")
     suspend fun pruneOldSynced(olderThan: Long)
+
+    @Query("DELETE FROM sync_queue")
+    suspend fun clearAll()
 }

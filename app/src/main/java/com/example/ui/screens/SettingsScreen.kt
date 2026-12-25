@@ -454,7 +454,7 @@ fun SettingsScreen(
                     shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(containerColor = c.accentTeal),
                     modifier = Modifier.fillMaxWidth()
-                ) { Text("Import JSON / CSV Backup", color = Color.White, style = MaterialTheme.typography.labelLarge) }
+                ) { Text("Import JSON / CSV Backup", color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.labelLarge) }
                 state.importStatusMessage?.let {
                     Spacer(Modifier.height(6.dp))
                     Text(it, style = MaterialTheme.typography.labelSmall, color = c.textSecondary)
@@ -481,7 +481,7 @@ fun SettingsScreen(
                         shape = CircleShape,
                         colors = ButtonDefaults.buttonColors(containerColor = c.accentTeal),
                         modifier = Modifier.testTag("settings_sync_now_button")
-                    ) { Text("Sync Now", color = Color.White, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)) }
+                    ) { Text("Sync Now", color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)) }
                 }
                 Spacer(Modifier.height(10.dp))
                 Text(
@@ -605,30 +605,57 @@ fun SettingsScreen(
     if (showResetConfirm) {
         AlertDialog(
             onDismissRequest = { showResetConfirm = false },
-            title = { Text("Reset Demo Data") },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text("Reset Demo Data", color = c.textPrimary) },
             text = {
-                Text("Clear all simulated demo history, summaries, and demo apps completely, or restore a fresh 380-day sample dataset.")
-            },
-            confirmButton = {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    TextButton(
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Restore a clean 380-day demo dataset and enable Demo Mode, or clear all cached usage and app settings completely.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.textSecondary
+                    )
+                    Button(
                         onClick = {
                             showResetConfirm = false
                             onResetDemoData()
                         },
-                        modifier = Modifier.testTag("confirm_restore_demo_data")
-                    ) { Text("Restore 380d", color = c.accentTeal, fontWeight = FontWeight.Bold) }
-                    TextButton(
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(containerColor = c.accentTeal),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("confirm_restore_demo_data")
+                    ) {
+                        Text(
+                            text = "Restore Fresh 380d Demo",
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                        )
+                    }
+                    OutlinedButton(
                         onClick = {
                             showResetConfirm = false
                             onClearAllDemoData()
                         },
-                        modifier = Modifier.testTag("confirm_clear_demo_data")
-                    ) { Text("Clear All", color = c.wasted, fontWeight = FontWeight.Bold) }
+                        shape = CircleShape,
+                        border = BorderStroke(1.dp, c.wasted.copy(alpha = 0.55f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("confirm_clear_demo_data")
+                    ) {
+                        Text(
+                            text = "Clear All Usage Data",
+                            color = c.wasted,
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                        )
+                    }
                 }
             },
-            dismissButton = {
-                TextButton(onClick = { showResetConfirm = false }) { Text("Cancel") }
+            confirmButton = {
+                TextButton(onClick = { showResetConfirm = false }) {
+                    Text("Cancel", color = c.textSecondary)
+                }
             }
         )
     }

@@ -45,13 +45,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -196,8 +196,8 @@ fun AnalyticsScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(26.dp))
-                    .background(Brush.linearGradient(listOf(Color(0xFF0C1A32), Color(0xFF152E52))))
-                    .border(1.dp, Color(0x3338BDF8), RoundedCornerShape(26.dp))
+                    .background(Brush.linearGradient(listOf(Color(0xFF14161B), Color(0xFF1E222A))))
+                    .border(1.dp, Color(0x26FFFFFF), RoundedCornerShape(26.dp))
                     .padding(18.dp)
             ) {
                 Row(
@@ -212,9 +212,9 @@ fun AnalyticsScreen(
                     )
                     regret.weekOverWeekDeltaPercent?.let { delta ->
                         val (trendLabel, trendTextColor, trendBgColor) = when {
-                            delta < 0 -> Triple("↓ ${-delta}% vs last wk", Color(0xFF4FD1C5), Color(0x284FD1C5))
-                            delta > 0 -> Triple("↑ +$delta% vs last wk", Color(0xFFF28482), Color(0x2AF28482))
-                            else -> Triple("0% vs last wk", Color(0xFF9FB0C7), Color(0x1EFFFFFF))
+                            delta < 0 -> Triple("↓ ${-delta}% vs last wk", Color(0xFF3CC2B2), Color(0x283CC2B2))
+                            delta > 0 -> Triple("↑ +$delta% vs last wk", Color(0xFFF07B78), Color(0x2AF07B78))
+                            else -> Triple("0% vs last wk", Color(0xFFB0B6C2), Color(0x1EFFFFFF))
                         }
                         Box(
                             modifier = Modifier
@@ -316,7 +316,7 @@ fun AnalyticsScreen(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(26.dp))
                     .background(WrappedSurfaceDark)
-                    .border(1.dp, Color(0x3338BDF8), RoundedCornerShape(26.dp))
+                    .border(1.dp, Color(0x24FFFFFF), RoundedCornerShape(26.dp))
             ) {
                 // Decorative geometric blobs
                 Canvas(modifier = Modifier.matchParentSize()) {
@@ -642,7 +642,7 @@ private fun WrappedPosterCard(
     Box(
         modifier = modifier
             .height(142.dp)
-            .alpha(if (unlocked) 1f else 0.72f)
+            .graphicsLayer { alpha = if (unlocked) 1f else 0.72f }
             .clip(RoundedCornerShape(20.dp))
             .background(brush)
             .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(20.dp))
@@ -813,7 +813,7 @@ private fun MoreDateRangesSheet(
                     shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(containerColor = c.accentTeal),
                     modifier = Modifier.fillMaxWidth()
-                ) { Text("Apply Custom Range", color = Color.White, style = MaterialTheme.typography.labelLarge) }
+                ) { Text("Apply Custom Range", color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.labelLarge) }
             }
         }
     }

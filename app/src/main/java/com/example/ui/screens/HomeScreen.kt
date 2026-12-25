@@ -128,7 +128,7 @@ fun HomeScreen(
                                 shape = CircleShape,
                                 colors = ButtonDefaults.buttonColors(containerColor = c.accentTeal),
                                 modifier = Modifier.weight(1f)
-                            ) { Text("Open Settings", color = Color.White, style = MaterialTheme.typography.labelLarge) }
+                            ) { Text("Open Settings", color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.labelLarge) }
                             Button(
                                 onClick = onEnableDemo,
                                 shape = CircleShape,

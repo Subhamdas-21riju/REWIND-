@@ -43,8 +43,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -97,12 +99,14 @@ fun ScreenTimeDonutChart(
     val total = (productiveMinutes + neutralMinutes + wastedMinutes).coerceAtLeast(0)
     val safeTotal = total.coerceAtLeast(1).toFloat()
 
-    val sweepProgress = remember { Animatable(if (reduced) 1f else 0f) }
-    LaunchedEffect(reduced) {
-        if (reduced) sweepProgress.snapTo(1f)
-        else if (sweepProgress.value < 0.99f) {
+    var hasAnimated by rememberSaveable { mutableStateOf(false) }
+    val sweepProgress = remember { Animatable(if (reduced || hasAnimated) 1f else 0f) }
+    LaunchedEffect(reduced, hasAnimated) {
+        if (reduced || hasAnimated) sweepProgress.snapTo(1f)
+        else {
             sweepProgress.snapTo(0.20f)
-            sweepProgress.animateTo(1f, tween(520, easing = FastOutSlowInEasing))
+            sweepProgress.animateTo(1f, tween(460, easing = FastOutSlowInEasing))
+            hasAnimated = true
         }
     }
 
@@ -261,12 +265,14 @@ fun HourlyTimelineChart(
     }
     val maxMin = remember(full24) { max(1, full24.maxOfOrNull { it.activeMinutes } ?: 1) }
 
-    val progress = remember { Animatable(if (reduced) 1f else 0f) }
-    LaunchedEffect(reduced) {
-        if (reduced) progress.snapTo(1f)
-        else if (progress.value < 0.99f) {
-            progress.snapTo(0.08f)
-            progress.animateTo(1f, spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow))
+    var hasAnimated by rememberSaveable { mutableStateOf(false) }
+    val progress = remember { Animatable(if (reduced || hasAnimated) 1f else 0f) }
+    LaunchedEffect(reduced, hasAnimated) {
+        if (reduced || hasAnimated) progress.snapTo(1f)
+        else {
+            progress.snapTo(0.12f)
+            progress.animateTo(1f, spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow))
+            hasAnimated = true
         }
     }
 
@@ -406,12 +412,14 @@ fun YearlyTrendLineChart(
     val haptics = LocalHapticFeedback.current
     var selectedIdx by remember(points) { mutableIntStateOf((points.size - 1).coerceAtLeast(0)) }
 
-    val drawProgress = remember { Animatable(if (reduced) 1f else 0f) }
-    LaunchedEffect(reduced) {
-        if (reduced) drawProgress.snapTo(1f)
-        else if (drawProgress.value < 0.99f) {
+    var hasAnimated by rememberSaveable { mutableStateOf(false) }
+    val drawProgress = remember { Animatable(if (reduced || hasAnimated) 1f else 0f) }
+    LaunchedEffect(reduced, hasAnimated) {
+        if (reduced || hasAnimated) drawProgress.snapTo(1f)
+        else {
             drawProgress.snapTo(0f)
-            drawProgress.animateTo(1f, tween(680, easing = FastOutSlowInEasing))
+            drawProgress.animateTo(1f, tween(560, easing = FastOutSlowInEasing))
+            hasAnimated = true
         }
     }
 
@@ -585,12 +593,14 @@ fun DailyComparisonBarChart(
     val slice = remember(days) { days.takeLast(14) }
     val maxVal = remember(slice) { max(1, slice.maxOfOrNull { it.totalMinutes } ?: 1) }
 
-    val anim = remember { Animatable(if (reduced) 1f else 0f) }
-    LaunchedEffect(reduced) {
-        if (reduced) anim.snapTo(1f)
-        else if (anim.value < 0.99f) {
-            anim.snapTo(0.08f)
-            anim.animateTo(1f, spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow))
+    var hasAnimated by rememberSaveable { mutableStateOf(false) }
+    val anim = remember { Animatable(if (reduced || hasAnimated) 1f else 0f) }
+    LaunchedEffect(reduced, hasAnimated) {
+        if (reduced || hasAnimated) anim.snapTo(1f)
+        else {
+            anim.snapTo(0.12f)
+            anim.animateTo(1f, spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow))
+            hasAnimated = true
         }
     }
 

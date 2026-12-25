@@ -130,9 +130,9 @@ fun OnboardingScreen(
                             .background(
                                 Brush.verticalGradient(
                                     colors = listOf(
-                                        Color(0x66060C1A),
-                                        Color(0x28060C1A),
-                                        Color(0xD9070D1B)
+                                        Color(0x660B0C0E),
+                                        Color(0x280B0C0E),
+                                        Color(0xDE0B0C0E)
                                     )
                                 )
                             )
@@ -333,41 +333,45 @@ fun OnboardingScreen(
 
             // Primary & Secondary CTAs
             StaggeredEntrance(3) {
-                Button(
-                    onClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onContinueLive()
-                    },
-                    shape = CircleShape,
-                    colors = ButtonDefaults.buttonColors(containerColor = c.accentTeal),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 54.dp)
-                        .testTag("onboarding_continue_live_button")
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text(
-                        text = if (permissions.usageAccessGranted) "Start Live Tracking" else "Continue to REWIND",
-                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp, fontWeight = FontWeight.Bold),
-                        color = Color.White
-                    )
-                }
-                Spacer(Modifier.height(10.dp))
-                OutlinedButton(
-                    onClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onExploreDemo()
-                    },
-                    shape = CircleShape,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 50.dp)
-                        .testTag("onboarding_demo_button")
-                ) {
-                    Text(
-                        text = "Explore 380-Day Demo Data",
-                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp),
-                        color = c.textPrimary
-                    )
+                    Button(
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onContinueLive()
+                        },
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(containerColor = c.accentTeal),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 54.dp)
+                            .testTag("onboarding_continue_live_button")
+                    ) {
+                        Text(
+                            text = if (permissions.usageAccessGranted) "Start Live Tracking" else "Continue to REWIND",
+                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp, fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onPrimary
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onExploreDemo()
+                        },
+                        shape = CircleShape,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 50.dp)
+                            .testTag("onboarding_demo_button")
+                    ) {
+                        Text(
+                            text = "Explore 380-Day Demo Data",
+                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp),
+                            color = c.textPrimary
+                        )
+                    }
                 }
             }
             Spacer(Modifier.height(20.dp))
@@ -488,7 +492,7 @@ private fun PermissionActionRow(
             Text(
                 text = if (granted) "Granted" else "Allow",
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                color = if (granted) c.productive else Color.White
+                color = if (granted) c.productive else MaterialTheme.colorScheme.onPrimary
             )
         }
     }

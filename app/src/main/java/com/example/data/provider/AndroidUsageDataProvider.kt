@@ -93,7 +93,9 @@ class AndroidUsageDataProvider(
             val hourMillis = Array(24) { mutableMapOf<String, Long>() }
             var unlocks = 0
 
-            val activeStart = mutableMapOf<String, Long>()
+            val activeClasses = mutableMapOf<String, MutableSet<String>>()
+            val pkgStartMs = mutableMapOf<String, Long>()
+            val lastPausedMs = mutableMapOf<String, Long>()
             var lastScreenInteractive = true
 
             val events = runCatching { usm.queryEvents(start, end) }.getOrNull()
@@ -111,32 +113,66 @@ class AndroidUsageDataProvider(
                         UsageEvents.Event.SCREEN_INTERACTIVE -> {
                             lastScreenInteractive = true
                         }
-                        UsageEvents.Event.SCREEN_NON_INTERACTIVE -> {
-                            lastScreenInteractive = false
-                            activeStart.entries.forEach { (openPkg, openedAt) ->
+                        UsageEvents.Event.SCREEN_NON_INTERACTIVE,
+                        UsageEvents.Event.DEVICE_SHUTDOWN -> {
+                            lastScreenInteractive = (event.eventType != UsageEvents.Event.SCREEN_NON_INTERACTIVE)
+                            pkgStartMs.entries.forEach { (openPkg, openedAt) ->
                                 if (openPkg != selfPkg && trackedAppNames.containsKey(openPkg)) {
                                     accumulateDuration(openPkg, openedAt, ts, appMillis, hourMillis)
                                 }
                             }
-                            activeStart.clear()
+                            pkgStartMs.clear()
+                            activeClasses.clear()
                         }
-                        UsageEvents.Event.ACTIVITY_RESUMED -> {
-                            if (pkg != selfPkg && trackedAppNames.containsKey(pkg) && lastScreenInteractive) {
-                                activeStart[pkg] = ts
-                                appOpens[pkg] = (appOpens[pkg] ?: 0) + 1
+                        @Suppress("DEPRECATION")
+                        UsageEvents.Event.ACTIVITY_RESUMED,
+                        UsageEvents.Event.MOVE_TO_FOREGROUND -> {
+                            if (!isTransientSystemOverlay(pkg)) {
+                                // Flush any other package still left open before switching foreground
+                                val toFlush = pkgStartMs.keys.filter { it != pkg }
+                                toFlush.forEach { other ->
+                                    val openedAt = pkgStartMs.remove(other)
+                                    activeClasses.remove(other)
+                                    if (openedAt != null && other != selfPkg && trackedAppNames.containsKey(other)) {
+                                        accumulateDuration(other, openedAt, ts, appMillis, hourMillis)
+                                        lastPausedMs[other] = ts
+                                    }
+                                }
+                                if (pkg != selfPkg && trackedAppNames.containsKey(pkg) && lastScreenInteractive) {
+                                    val classKey = event.className ?: ""
+                                    activeClasses.getOrPut(pkg) { mutableSetOf() }.add(classKey)
+                                    if (pkgStartMs[pkg] == null) {
+                                        pkgStartMs[pkg] = ts
+                                        val prevPause = lastPausedMs[pkg] ?: 0L
+                                        if (ts - prevPause > 2_000L) {
+                                            appOpens[pkg] = (appOpens[pkg] ?: 0) + 1
+                                        }
+                                    }
+                                }
                             }
                         }
+                        @Suppress("DEPRECATION")
                         UsageEvents.Event.ACTIVITY_PAUSED,
-                        UsageEvents.Event.ACTIVITY_STOPPED -> {
-                            val openedAt = activeStart.remove(pkg)
-                            if (openedAt != null && pkg != selfPkg && trackedAppNames.containsKey(pkg)) {
-                                accumulateDuration(pkg, openedAt, ts, appMillis, hourMillis)
+                        UsageEvents.Event.ACTIVITY_STOPPED,
+                        UsageEvents.Event.MOVE_TO_BACKGROUND -> {
+                            val classKey = event.className ?: ""
+                            val classes = activeClasses[pkg]
+                            if (classes != null) {
+                                classes.remove(classKey)
+                                if (classes.isEmpty()) {
+                                    activeClasses.remove(pkg)
+                                    val openedAt = pkgStartMs.remove(pkg)
+                                    if (openedAt != null && pkg != selfPkg && trackedAppNames.containsKey(pkg)) {
+                                        accumulateDuration(pkg, openedAt, ts, appMillis, hourMillis)
+                                    }
+                                    lastPausedMs[pkg] = ts
+                                }
                             }
                         }
                     }
                 }
                 // Flush still-open activities up to window end
-                activeStart.entries.forEach { (openPkg, openedAt) ->
+                pkgStartMs.entries.forEach { (openPkg, openedAt) ->
                     if (openPkg != selfPkg && trackedAppNames.containsKey(openPkg)) {
                         accumulateDuration(openPkg, openedAt, end, appMillis, hourMillis)
                     }
@@ -293,6 +329,73 @@ class AndroidUsageDataProvider(
 
         lastEventTimestampMs = maxTs.coerceAtLeast(now - 1_000L)
         return lastKnownForegroundPkg
+    }
+
+    /** Exact live seconds used today for [packageName] directly from UsageStatsManager. */
+    fun getTodayPackageSeconds(packageName: String): Long {
+        if (!PermissionHelper.hasUsageStatsPermission(context)) return 0L
+        val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager ?: return 0L
+        val todayKey = DateUtil.todayKey()
+        val start = DateUtil.startOfDayMillis(todayKey)
+        val now = System.currentTimeMillis()
+        if (start >= now) return 0L
+
+        val events = runCatching { usm.queryEvents(start, now) }.getOrNull() ?: return 0L
+        val ev = UsageEvents.Event()
+        val activeClasses = mutableSetOf<String>()
+        var openStartMs: Long? = null
+        var totalMs = 0L
+        var screenOn = true
+
+        while (events.hasNextEvent()) {
+            events.getNextEvent(ev)
+            val pkg = ev.packageName ?: continue
+            val ts = ev.timeStamp
+            when (ev.eventType) {
+                UsageEvents.Event.SCREEN_INTERACTIVE -> screenOn = true
+                UsageEvents.Event.SCREEN_NON_INTERACTIVE,
+                UsageEvents.Event.DEVICE_SHUTDOWN -> {
+                    if (ev.eventType == UsageEvents.Event.SCREEN_NON_INTERACTIVE) screenOn = false
+                    openStartMs?.let { s ->
+                        if (ts > s) totalMs += (ts - s).coerceAtMost(8 * 3_600_000L)
+                    }
+                    openStartMs = null
+                    activeClasses.clear()
+                }
+                @Suppress("DEPRECATION")
+                UsageEvents.Event.ACTIVITY_RESUMED,
+                UsageEvents.Event.MOVE_TO_FOREGROUND -> {
+                    if (pkg == packageName && screenOn) {
+                        activeClasses.add(ev.className ?: "")
+                        if (openStartMs == null) openStartMs = ts
+                    } else if (pkg != packageName && !isTransientSystemOverlay(pkg)) {
+                        openStartMs?.let { s ->
+                            if (ts > s) totalMs += (ts - s).coerceAtMost(8 * 3_600_000L)
+                        }
+                        openStartMs = null
+                        activeClasses.clear()
+                    }
+                }
+                @Suppress("DEPRECATION")
+                UsageEvents.Event.ACTIVITY_PAUSED,
+                UsageEvents.Event.ACTIVITY_STOPPED,
+                UsageEvents.Event.MOVE_TO_BACKGROUND -> {
+                    if (pkg == packageName) {
+                        activeClasses.remove(ev.className ?: "")
+                        if (activeClasses.isEmpty()) {
+                            openStartMs?.let { s ->
+                                if (ts > s) totalMs += (ts - s).coerceAtMost(8 * 3_600_000L)
+                            }
+                            openStartMs = null
+                        }
+                    }
+                }
+            }
+        }
+        openStartMs?.let { s ->
+            if (now > s) totalMs += (now - s).coerceAtMost(8 * 3_600_000L)
+        }
+        return (totalMs / 1_000L).coerceAtLeast(0L)
     }
 
     fun getCachedIcon(packageName: String): Bitmap? = iconCache.get(packageName)

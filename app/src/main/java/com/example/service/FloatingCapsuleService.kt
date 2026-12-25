@@ -80,6 +80,8 @@ class FloatingCapsuleService : Service() {
 
     // Session & today's live tracking anchored to elapsedRealtime to avoid drift
     private val elapsedExtraSeconds = mutableMapOf<String, Long>()
+    private val liveSyncedTodaySeconds = mutableMapOf<String, Long>()
+    private val liveSyncedAtElapsedMs = mutableMapOf<String, Long>()
     private var sessionStartElapsedMs: Long = 0L
     private var lastTickElapsedMs: Long = 0L
     private var lastMatchedForegroundMs: Long = 0L
@@ -357,6 +359,8 @@ class FloatingCapsuleService : Service() {
                 if (todayKey != lastDateKey) {
                     lastDateKey = todayKey
                     elapsedExtraSeconds.clear()
+                    liveSyncedTodaySeconds.clear()
+                    liveSyncedAtElapsedMs.clear()
                 }
 
                 val modeChangedToSession =
@@ -414,7 +418,7 @@ class FloatingCapsuleService : Service() {
         container.background = createPillBackground(dark = dark, alpha = alphaInt)
         container.setPadding(dp(12), dp(6), dp(12), dp(6))
 
-        val primaryTextColor = if (dark) Color.parseColor("#F1F5FA") else Color.parseColor("#0D1726")
+        val primaryTextColor = if (dark) Color.parseColor("#F3F4F6") else Color.parseColor("#0D1726")
         timerView?.setTextColor(primaryTextColor)
 
         if (isPillVisible) {
@@ -489,11 +493,25 @@ class FloatingCapsuleService : Service() {
         }
 
         lastMatchedForegroundMs = nowElapsed
-        if (activeTrackedPackage != matchedApp.packageName) {
+        val isNewPackage = activeTrackedPackage != matchedApp.packageName
+        val lastLiveSync = liveSyncedAtElapsedMs[matchedApp.packageName] ?: 0L
+        if (isNewPackage || nowElapsed - lastLiveSync >= 12_000L) {
+            val liveSec = withContext(Dispatchers.IO) {
+                repo.getLiveTodayPackageSeconds(matchedApp.packageName, demoMode)
+            }
+            if (liveSec > 0L) {
+                liveSyncedTodaySeconds[matchedApp.packageName] = liveSec
+                liveSyncedAtElapsedMs[matchedApp.packageName] = SystemClock.elapsedRealtime()
+                elapsedExtraSeconds[matchedApp.packageName] = 0L
+                lastTickElapsedMs = SystemClock.elapsedRealtime()
+            }
+        }
+
+        if (isNewPackage) {
             activeTrackedPackage = matchedApp.packageName
             activeApp = matchedApp
             sessionStartElapsedMs = nowElapsed
-            lastTickElapsedMs = nowElapsed
+            lastTickElapsedMs = SystemClock.elapsedRealtime()
             refreshDisplay()
             showPillAnimated()
         } else {
@@ -555,9 +573,11 @@ class FloatingCapsuleService : Service() {
 
     private fun refreshDisplay() {
         val active = activeApp ?: return
-        val baseMin = usageByPackage[active.packageName] ?: 0
+        val roomBaseSec = (usageByPackage[active.packageName] ?: 0) * 60L
+        val liveBaseSec = liveSyncedTodaySeconds[active.packageName] ?: 0L
+        val baseSec = maxOf(roomBaseSec, liveBaseSec)
         val extraSec = elapsedExtraSeconds[active.packageName] ?: 0L
-        val totalSeconds = baseMin * 60L + extraSec
+        val totalSeconds = baseSec + extraSec
         val totalMin = totalSeconds / 60f
 
         val sessionSeconds = if (sessionStartElapsedMs > 0L) {
@@ -591,12 +611,12 @@ class FloatingCapsuleService : Service() {
 
     private fun createPillBackground(dark: Boolean, alpha: Int): GradientDrawable {
         val bgColor = if (dark) {
-            Color.argb(alpha, 17, 27, 46)
+            Color.argb(alpha, 22, 24, 29)
         } else {
             Color.argb(alpha, 245, 249, 255)
         }
         val borderColor = if (dark) {
-            Color.argb(56, 56, 189, 248)
+            Color.argb(44, 255, 255, 255)
         } else {
             Color.argb(46, 0, 110, 230)
         }

@@ -92,6 +92,11 @@ class RewindRepository(
         return if (demoMode) demoProvider.getForegroundPackage() else androidProvider.getForegroundPackage()
     }
 
+    fun getLiveTodayPackageSeconds(packageName: String, demoMode: Boolean): Long {
+        if (demoMode) return 0L
+        return androidProvider.getTodayPackageSeconds(packageName)
+    }
+
     fun resetForegroundTracking() {
         androidProvider.resetForegroundTracking()
     }
@@ -112,6 +117,10 @@ class RewindRepository(
             if (current != null && !forceReset) current
             else app.toEntity(now)
         }
+        if (forceReset) {
+            appMetaDao.clearNonLiveApps()
+            syncQueueDao.clearAll()
+        }
         appMetaDao.upsertAll(mergedApps)
         usageDao.replaceSourceSnapshot(
             source = "DEMO",
@@ -126,6 +135,9 @@ class RewindRepository(
                 HourlyUsageEntity(it.dateKey, it.hour, "DEMO", it.activeMinutes, it.dominantPackage, now)
             }
         )
+        if (forceReset) {
+            preferencesManager.setDemoMode(true)
+        }
         preferencesManager.setLastSyncedAt(now)
     }
 
@@ -133,9 +145,13 @@ class RewindRepository(
         usageDao.clearDailyUsage("DEMO")
         usageDao.clearDailySummaries("DEMO")
         usageDao.clearHourlyUsage("DEMO")
-        appMetaDao.clearNonLiveApps()
+        usageDao.clearDailyUsage("LIVE")
+        usageDao.clearDailySummaries("LIVE")
+        usageDao.clearHourlyUsage("LIVE")
+        appMetaDao.clearAll()
+        syncQueueDao.clearAll()
+        preferencesManager.setLastSyncedAt(0L)
         preferencesManager.setDemoMode(false)
-        syncLiveUsage(daysBack = 10)
     }
 
     suspend fun syncLiveUsage(daysBack: Int = 10) = withContext(Dispatchers.IO) {
@@ -218,7 +234,7 @@ class RewindRepository(
             .sortedByDescending { it.minutes }
             .map { it.packageName }
             .distinct()
-            .take(15)
+            .take(45)
             .forEach { androidProvider.loadAppIcon(it) }
     }
 

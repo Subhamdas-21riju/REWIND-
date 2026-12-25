@@ -288,10 +288,10 @@ class RewindViewModel(
         )
         if (snap.usageAccessGranted) {
             val now = SystemClock.elapsedRealtime()
-            if (forceFullSync || now - lastAutoSyncElapsedMs >= 20_000L) {
+            if (forceFullSync || now - lastAutoSyncElapsedMs >= 3_000L) {
                 lastAutoSyncElapsedMs = now
                 viewModelScope.launch {
-                    repository.syncLiveUsage(daysBack = if (forceFullSync) 10 else 2)
+                    repository.syncLiveUsage(daysBack = if (forceFullSync) 10 else 1)
                 }
             }
         }
@@ -500,15 +500,17 @@ class RewindViewModel(
 
     fun resetDemoData() {
         viewModelScope.launch {
+            selectedAppPkg.value = null
             repository.seedDemoData(forceReset = true)
-            _toastEvent.emit("Demo dataset restored (380 days)")
+            _toastEvent.emit("Fresh 380-day Demo dataset restored")
         }
     }
 
     fun clearAllDemoData() {
         viewModelScope.launch {
+            selectedAppPkg.value = null
             repository.clearAllDemoData()
-            _toastEvent.emit("All demo data cleared")
+            _toastEvent.emit("All usage & demo data cleared")
         }
     }
 
