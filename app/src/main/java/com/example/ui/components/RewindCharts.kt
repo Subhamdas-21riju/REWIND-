@@ -52,6 +52,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -154,13 +155,15 @@ fun ScreenTimeDonutChart(
             val arcSize = Size(size.width - baseInset * 2, size.height - baseInset * 2)
             val topLeft = Offset(baseInset, baseInset)
             val progress = sweepProgress.value
-            val prodSweep = (productiveMinutes / safeTotal) * 360f * progress
-            val neutSweep = (neutralMinutes / safeTotal) * 360f * progress
-            val wastSweep = (wastedMinutes / safeTotal) * 360f * progress
+            val rawProdSweep = (productiveMinutes / safeTotal) * 360f * progress
+            val rawNeutSweep = (neutralMinutes / safeTotal) * 360f * progress
+            val rawWastSweep = (wastedMinutes / safeTotal) * 360f * progress
+            val activeSlices = listOf(rawProdSweep, rawNeutSweep, rawWastSweep).count { it > 3f }
+            val gap = if (activeSlices > 1) 2.6f else 0f
 
             // Track
             drawArc(
-                color = c.surfaceMuted,
+                color = c.surfaceMuted.copy(alpha = 0.78f),
                 startAngle = 0f,
                 sweepAngle = 360f,
                 useCenter = false,
@@ -169,36 +172,42 @@ fun ScreenTimeDonutChart(
                 style = Stroke(width = 15.dp.toPx(), cap = StrokeCap.Butt)
             )
 
-            // Productive
-            if (prodSweep > 0.5f) {
+            // Productive (Nordic Sage)
+            if (rawProdSweep > 0.5f) {
+                val drawSweep = (rawProdSweep - gap).coerceAtLeast(1.2f)
                 drawArc(
-                    color = c.productive.copy(alpha = if (selectedCategory == null || selectedCategory == AppCategory.PRODUCTIVE) 1f else 0.35f),
-                    startAngle = -90f,
-                    sweepAngle = prodSweep,
+                    color = c.productive,
+                    alpha = if (selectedCategory == null || selectedCategory == AppCategory.PRODUCTIVE) 1f else 0.30f,
+                    startAngle = -90f + gap * 0.5f,
+                    sweepAngle = drawSweep,
                     useCenter = false,
                     topLeft = topLeft,
                     size = arcSize,
                     style = Stroke(width = prodStroke.toPx(), cap = StrokeCap.Butt)
                 )
             }
-            // Neutral
-            if (neutSweep > 0.5f) {
+            // Normal (Glacier Blue)
+            if (rawNeutSweep > 0.5f) {
+                val drawSweep = (rawNeutSweep - gap).coerceAtLeast(1.2f)
                 drawArc(
-                    color = c.neutral.copy(alpha = if (selectedCategory == null || selectedCategory == AppCategory.NEUTRAL) 1f else 0.35f),
-                    startAngle = -90f + prodSweep,
-                    sweepAngle = neutSweep,
+                    color = c.neutral,
+                    alpha = if (selectedCategory == null || selectedCategory == AppCategory.NEUTRAL) 1f else 0.30f,
+                    startAngle = -90f + rawProdSweep + gap * 0.5f,
+                    sweepAngle = drawSweep,
                     useCenter = false,
                     topLeft = topLeft,
                     size = arcSize,
                     style = Stroke(width = neutStroke.toPx(), cap = StrokeCap.Butt)
                 )
             }
-            // Wasted
-            if (wastSweep > 0.5f) {
+            // Wasted (Nordic Coral)
+            if (rawWastSweep > 0.5f) {
+                val drawSweep = (rawWastSweep - gap).coerceAtLeast(1.2f)
                 drawArc(
-                    color = c.wasted.copy(alpha = if (selectedCategory == null || selectedCategory == AppCategory.WASTED) 1f else 0.35f),
-                    startAngle = -90f + prodSweep + neutSweep,
-                    sweepAngle = wastSweep,
+                    color = c.wasted,
+                    alpha = if (selectedCategory == null || selectedCategory == AppCategory.WASTED) 1f else 0.30f,
+                    startAngle = -90f + rawProdSweep + rawNeutSweep + gap * 0.5f,
+                    sweepAngle = drawSweep,
                     useCenter = false,
                     topLeft = topLeft,
                     size = arcSize,
@@ -261,15 +270,20 @@ fun HourlyTimelineChart(
         }
     }
 
-    val barColors = remember(full24, maxMin, c) {
+    val barBrushes = remember(full24, maxMin, c) {
+        val wastedBrush = Brush.verticalGradient(listOf(c.wasted, c.wasted.copy(alpha = 0.70f)))
+        val prodBrush = Brush.verticalGradient(listOf(c.productive, c.productive.copy(alpha = 0.72f)))
+        val peakBrush = Brush.verticalGradient(listOf(c.accentBlue, c.accentBlue.copy(alpha = 0.72f)))
+        val neutralBrush = Brush.verticalGradient(listOf(c.neutral, c.neutral.copy(alpha = 0.68f)))
+        val idleBrush = Brush.verticalGradient(listOf(c.surfaceMuted, c.surfaceMuted))
         full24.map { b ->
             val isPeak = b.activeMinutes >= maxMin * 0.78f && b.activeMinutes > 0
             when {
-                b.activeMinutes <= 0 -> c.surfaceMuted
-                categoryForPackage(b.dominantPackage) == AppCategory.WASTED -> c.wasted
-                categoryForPackage(b.dominantPackage) == AppCategory.PRODUCTIVE -> c.productive
-                isPeak -> c.harsh
-                else -> c.neutral
+                b.activeMinutes <= 0 -> idleBrush
+                categoryForPackage(b.dominantPackage) == AppCategory.WASTED -> wastedBrush
+                categoryForPackage(b.dominantPackage) == AppCategory.PRODUCTIVE -> prodBrush
+                isPeak -> peakBrush
+                else -> neutralBrush
             }
         }
     }
@@ -316,14 +330,15 @@ fun HourlyTimelineChart(
                 val y = size.height - barH
 
                 drawRoundRect(
-                    color = barColors[i].copy(alpha = if (isSelected) 1f else 0.78f),
+                    brush = barBrushes[i],
+                    alpha = if (isSelected) 1f else 0.84f,
                     topLeft = Offset(x, y),
                     size = Size(barW, barH),
                     cornerRadius = CornerRadius(radius, radius)
                 )
                 if (isSelected) {
                     drawRoundRect(
-                        color = c.textPrimary.copy(alpha = 0.65f),
+                        color = c.accentTeal.copy(alpha = 0.80f),
                         topLeft = Offset(x, y),
                         size = Size(barW, barH),
                         cornerRadius = CornerRadius(radius, radius),
@@ -413,8 +428,13 @@ fun YearlyTrendLineChart(
     }
 
     val maxVal = remember(points) { max(1, points.maxOf { it.totalMinutes }).toFloat() }
-    val selPoint = points.getOrNull(selectedIdx.coerceIn(0, points.lastIndex))
+    val clampedSel = selectedIdx.coerceIn(0, points.lastIndex)
+    val selPoint = points[clampedSel]
     val reusablePaths = remember { Array(3) { Path() } }
+    val totalAreaPath = remember { Path() }
+    val totalAreaBrush = remember(c.accentBlue) {
+        Brush.verticalGradient(listOf(c.accentBlue.copy(alpha = 0.16f), Color.Transparent))
+    }
 
     Column(modifier = modifier.fillMaxWidth()) {
         Canvas(
@@ -423,9 +443,12 @@ fun YearlyTrendLineChart(
                 .height(132.dp)
                 .pointerInput(points) {
                     detectTapGestures { offset ->
-                        val stepX = size.width / max(1, points.size - 1).toFloat()
-                        val idx = (offset.x / stepX).roundToInt().coerceIn(0, points.lastIndex)
-                        selectedIdx = idx
+                        selectedIdx = if (points.size <= 1) {
+                            0
+                        } else {
+                            val stepX = size.width / (points.size - 1).toFloat()
+                            (offset.x / stepX).roundToInt().coerceIn(0, points.lastIndex)
+                        }
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     }
                 }
@@ -433,20 +456,50 @@ fun YearlyTrendLineChart(
             val w = size.width
             val h = size.height - 16.dp.toPx()
             val topPad = 10.dp.toPx()
+            val baseBottom = topPad + h
             val count = points.size
             val denom = max(1, count - 1).toFloat()
-            val visibleCount = max(2, (count * drawProgress.value).roundToInt().coerceAtMost(count))
+            val visibleCount = (count * drawProgress.value).roundToInt().coerceIn(1, count)
 
-            fun xAt(i: Int) = (i / denom) * w
+            fun xAt(i: Int) = if (count == 1) w * 0.5f else (i / denom) * w
             fun yAt(v: Int) = topPad + h * (1f - (v / maxVal).coerceIn(0f, 1f))
 
             // Guide lines
             for (g in 0..2) {
                 val gy = topPad + h * (g / 2f)
-                drawLine(c.border, Offset(0f, gy), Offset(w, gy), strokeWidth = 1.dp.toPx())
+                drawLine(c.border.copy(alpha = 0.7f), Offset(0f, gy), Offset(w, gy), strokeWidth = 1.dp.toPx())
+            }
+
+            if (count > 1 && visibleCount > 1) {
+                totalAreaPath.reset()
+                for (i in 0 until visibleCount) {
+                    val x = xAt(i)
+                    val y = yAt(points[i].totalMinutes)
+                    if (i == 0) totalAreaPath.moveTo(x, y) else totalAreaPath.lineTo(x, y)
+                }
+                totalAreaPath.lineTo(xAt(visibleCount - 1), baseBottom)
+                totalAreaPath.lineTo(xAt(0), baseBottom)
+                totalAreaPath.close()
+                drawPath(path = totalAreaPath, brush = totalAreaBrush)
             }
 
             fun drawSeries(path: Path, values: (MonthlyTrendPoint) -> Int, color: Color) {
+                if (count == 1) {
+                    val y = yAt(values(points[0]))
+                    drawLine(
+                        color = color.copy(alpha = 0.45f),
+                        start = Offset(0f, y),
+                        end = Offset(w * drawProgress.value, y),
+                        strokeWidth = 2.2.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                    drawCircle(
+                        color = color,
+                        radius = 4.5.dp.toPx() * drawProgress.value,
+                        center = Offset(xAt(0), y)
+                    )
+                    return
+                }
                 path.reset()
                 for (i in 0 until visibleCount) {
                     val x = xAt(i)
@@ -456,7 +509,7 @@ fun YearlyTrendLineChart(
                 drawPath(
                     path = path,
                     color = color,
-                    style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                    style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
                 )
             }
 
@@ -464,12 +517,18 @@ fun YearlyTrendLineChart(
             drawSeries(reusablePaths[1], { it.productiveMinutes }, c.productive)
             drawSeries(reusablePaths[2], { it.wastedMinutes }, c.wasted)
 
-            if (selPoint != null && selectedIdx < visibleCount) {
-                val sx = xAt(selectedIdx)
-                drawLine(c.textTertiary.copy(alpha = 0.5f), Offset(sx, 0f), Offset(sx, topPad + h), strokeWidth = 1.dp.toPx())
-                drawCircle(c.accentBlue, 4.5.dp.toPx(), Offset(sx, yAt(selPoint.totalMinutes)))
-                drawCircle(c.productive, 4.5.dp.toPx(), Offset(sx, yAt(selPoint.productiveMinutes)))
-                drawCircle(c.wasted, 4.5.dp.toPx(), Offset(sx, yAt(selPoint.wastedMinutes)))
+            if (clampedSel < visibleCount) {
+                val sx = xAt(clampedSel)
+                drawLine(c.neutral.copy(alpha = 0.45f), Offset(sx, 0f), Offset(sx, baseBottom), strokeWidth = 1.dp.toPx())
+                listOf(
+                    selPoint.totalMinutes to c.accentBlue,
+                    selPoint.productiveMinutes to c.productive,
+                    selPoint.wastedMinutes to c.wasted
+                ).forEach { (value, col) ->
+                    val center = Offset(sx, yAt(value))
+                    drawCircle(c.surfaceGlass, 6.dp.toPx(), center)
+                    drawCircle(col, 4.2.dp.toPx(), center)
+                }
             }
         }
 
@@ -537,6 +596,13 @@ fun DailyComparisonBarChart(
 
     if (slice.isEmpty()) return
 
+    val wastedBrush = remember(c.wasted) {
+        Brush.verticalGradient(listOf(c.wasted, c.wasted.copy(alpha = 0.72f)))
+    }
+    val totalBackdropBrush = remember(c.neutral) {
+        Brush.verticalGradient(listOf(c.neutral.copy(alpha = 0.28f), c.neutral.copy(alpha = 0.14f)))
+    }
+
     Column(modifier = modifier.fillMaxWidth()) {
         Canvas(
             modifier = Modifier
@@ -553,14 +619,14 @@ fun DailyComparisonBarChart(
                 val wastedH = ((d.wastedMinutes / maxVal.toFloat()) * maxH * anim.value).coerceAtLeast(0f)
 
                 drawRoundRect(
-                    color = c.neutral.copy(alpha = 0.28f),
+                    brush = totalBackdropBrush,
                     topLeft = Offset(x, size.height - totalH),
                     size = Size(barW, totalH),
                     cornerRadius = CornerRadius(5.dp.toPx(), 5.dp.toPx())
                 )
                 if (wastedH > 1f) {
                     drawRoundRect(
-                        color = c.wasted,
+                        brush = wastedBrush,
                         topLeft = Offset(x, size.height - wastedH),
                         size = Size(barW, wastedH),
                         cornerRadius = CornerRadius(5.dp.toPx(), 5.dp.toPx())
@@ -737,9 +803,16 @@ fun PinchZoomHistoryChart(
                                         .fillMaxWidth()
                                         .fillMaxHeight(heightFrac * if (showVal) 0.78f else 0.90f)
                                         .clip(barShape)
-                                        .background(barColor.copy(alpha = if (isSel) 1f else 0.80f))
+                                        .background(
+                                            Brush.verticalGradient(
+                                                listOf(
+                                                    barColor.copy(alpha = if (isSel) 1f else 0.86f),
+                                                    barColor.copy(alpha = if (isSel) 0.80f else 0.56f)
+                                                )
+                                            )
+                                        )
                                         .then(
-                                            if (isSel) Modifier.border(1.5.dp, c.textPrimary, barShape) else Modifier
+                                            if (isSel) Modifier.border(1.5.dp, c.accentTeal, barShape) else Modifier
                                         )
                                 )
                             }

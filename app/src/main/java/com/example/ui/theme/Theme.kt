@@ -2,8 +2,6 @@ package com.example.ui.theme
 
 import android.app.Activity
 import android.provider.Settings
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -31,6 +29,36 @@ private val OneUiShapes = Shapes(
     extraLarge = RoundedCornerShape(28.dp)
 )
 
+private val LightColorScheme = lightColorScheme(
+    primary = AccentTeal,
+    secondary = AccentBlue,
+    background = LightBg,
+    surface = LightSurfaceSolid,
+    surfaceVariant = LightSurfaceMuted,
+    onPrimary = Color.White,
+    onSecondary = Color.White,
+    onBackground = LightTextPrimary,
+    onSurface = LightTextPrimary,
+    onSurfaceVariant = LightTextSecondary,
+    outline = LightBorder,
+    error = WastedRed
+)
+
+private val DarkColorScheme = darkColorScheme(
+    primary = DarkExtraColors.accentTeal,
+    secondary = DarkExtraColors.accentBlue,
+    background = DarkBg,
+    surface = DarkSurfaceSolid,
+    surfaceVariant = DarkSurfaceMuted,
+    onPrimary = Color(0xFF061224),
+    onSecondary = Color(0xFF061224),
+    onBackground = DarkTextPrimary,
+    onSurface = DarkTextPrimary,
+    onSurfaceVariant = DarkTextSecondary,
+    outline = DarkBorder,
+    error = DarkExtraColors.wasted
+)
+
 @Composable
 fun RewindTheme(
     themePreference: ThemePreference = ThemePreference.SYSTEM,
@@ -55,51 +83,8 @@ fun RewindTheme(
         }.getOrDefault(false)
     }
 
-    val targetExtras = if (useDark) DarkExtraColors else LightExtraColors
-    val dur = if (reducedMotion) 0 else 280
-    val animBg = animateColorAsState(if (useDark) DarkBg else LightBg, tween(dur), label = "bg").value
-    val animSurface = animateColorAsState(if (useDark) DarkSurfaceSolid else LightSurfaceSolid, tween(dur), label = "surf").value
-    val animText = animateColorAsState(targetExtras.textPrimary, tween(dur), label = "txt").value
-    val animGlass = animateColorAsState(targetExtras.surfaceGlass, tween(dur), label = "glass").value
-    val animMuted = animateColorAsState(targetExtras.surfaceMuted, tween(dur), label = "muted").value
-
-    val animatedExtras = targetExtras.copy(
-        surfaceGlass = animGlass,
-        surfaceMuted = animMuted,
-        textPrimary = animText
-    )
-
-    val colorScheme = if (useDark) {
-        darkColorScheme(
-            primary = animatedExtras.accentTeal,
-            secondary = animatedExtras.accentBlue,
-            background = animBg,
-            surface = animSurface,
-            surfaceVariant = animMuted,
-            onPrimary = Color.White,
-            onSecondary = Color.White,
-            onBackground = animText,
-            onSurface = animText,
-            onSurfaceVariant = animatedExtras.textSecondary,
-            outline = animatedExtras.border,
-            error = animatedExtras.wasted
-        )
-    } else {
-        lightColorScheme(
-            primary = animatedExtras.accentTeal,
-            secondary = animatedExtras.accentBlue,
-            background = animBg,
-            surface = animSurface,
-            surfaceVariant = animMuted,
-            onPrimary = Color.White,
-            onSecondary = Color.White,
-            onBackground = animText,
-            onSurface = animText,
-            onSurfaceVariant = animatedExtras.textSecondary,
-            outline = animatedExtras.border,
-            error = animatedExtras.wasted
-        )
-    }
+    val extras = if (useDark) DarkExtraColors else LightExtraColors
+    val colorScheme = if (useDark) DarkColorScheme else LightColorScheme
 
     val view = LocalView.current
     if (!view.isInEditMode) {
@@ -113,7 +98,7 @@ fun RewindTheme(
     }
 
     CompositionLocalProvider(
-        LocalRewindColors provides animatedExtras,
+        LocalRewindColors provides extras,
         LocalReducedMotion provides reducedMotion
     ) {
         MaterialTheme(

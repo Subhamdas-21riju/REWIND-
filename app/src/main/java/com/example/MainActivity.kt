@@ -38,18 +38,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.layer.drawLayer
-import androidx.compose.ui.graphics.rememberGraphicsLayer
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.NavTab
 import com.example.ui.RewindViewModel
-import com.example.ui.components.BackdropOffsetHolder
 import com.example.ui.components.FloatingGlassNavCapsule
 import com.example.ui.components.RewindMeshBackground
 import com.example.ui.components.RewindTopBar
@@ -86,6 +80,13 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            LaunchedEffect(state.preferences.capsuleEnabled, state.permissions.overlayGranted) {
+                viewModel.ensureCapsuleServiceRunning(
+                    capsuleEnabled = state.preferences.capsuleEnabled,
+                    overlayGranted = state.permissions.overlayGranted
+                )
+            }
+
             RewindTheme(themePreference = state.preferences.themePreference) {
                 when {
                     state.isLoading -> {
@@ -111,25 +112,8 @@ class MainActivity : ComponentActivity() {
                             BackHandler { viewModel.selectTab(NavTab.HOME) }
                         }
 
-                        val backdropLayer = rememberGraphicsLayer()
-                        val backdropOffsets = remember { BackdropOffsetHolder() }
-
                         Box(modifier = Modifier.fillMaxSize()) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .onGloballyPositioned { coords ->
-                                        backdropOffsets.rootOffset = coords.positionInRoot()
-                                        backdropOffsets.rootReady = true
-                                    }
-                                    .drawWithContent {
-                                        backdropLayer.record {
-                                            this@drawWithContent.drawContent()
-                                        }
-                                        drawLayer(backdropLayer)
-                                    }
-                            ) {
-                                RewindMeshBackground {
+                            RewindMeshBackground {
                                     Column(
                                         modifier = Modifier
                                             .fillMaxSize()
@@ -157,7 +141,6 @@ class MainActivity : ComponentActivity() {
                                                     state = state,
                                                     loadIcon = viewModel::loadAppIcon,
                                                     getCachedIcon = viewModel::getCachedAppIcon,
-                                                    onRefreshRoast = viewModel::refreshRoast,
                                                     onOpenAppDetail = viewModel::openAppDetail,
                                                     onManageApps = { viewModel.selectTab(NavTab.APPS) },
                                                     onEnableDemo = { viewModel.setDemoMode(true) }
@@ -178,19 +161,17 @@ class MainActivity : ComponentActivity() {
                                                     getCachedIcon = viewModel::getCachedAppIcon,
                                                     onOpenAppDetail = viewModel::openAppDetail,
                                                     onToggleCapsule = viewModel::setCapsuleEnabled,
-                                                    onSelectCorner = viewModel::setCapsuleCorner,
+                                                    onUpdateAppCategory = viewModel::setAppCategory,
                                                     onUpdateAppLimit = viewModel::setAppLimit,
-                                                    onUnpinApp = { pkg -> viewModel.setAppPinned(pkg, false) }
+                                                    onToggleAppPin = viewModel::setAppPinned
                                                 )
                                                 NavTab.SETTINGS -> SettingsScreen(
                                                     state = state,
-                                                    onDailyLimitChange = viewModel::setDailyWastedLimit,
                                                     onToggleCapsule = viewModel::setCapsuleEnabled,
                                                     onCapsuleTimerMode = viewModel::setCapsuleTimerMode,
                                                     onCapsuleAutoSwitch = viewModel::setCapsuleAutoSwitch,
                                                     onCapsuleOpacity = viewModel::setCapsuleOpacity,
                                                     onCapsuleScale = viewModel::setCapsuleScale,
-                                                    onCapsuleCorner = viewModel::setCapsuleCorner,
                                                     onManagePinnedApps = { viewModel.selectTab(NavTab.APPS) },
                                                     onRoastTone = viewModel::setRoastTone,
                                                     onTheme = viewModel::setTheme,
@@ -208,14 +189,11 @@ class MainActivity : ComponentActivity() {
                                         }
                                     }
                                 }
-                            }
 
-                            // Real Clipped Frosted-Glass Blurred Floating Bottom Navigation Capsule
+                            // Lightweight Tinted Ice-Glass Floating Bottom Navigation Capsule
                             FloatingGlassNavCapsule(
                                 activeTab = state.activeTab,
                                 onSelectTab = viewModel::selectTab,
-                                backdropLayer = backdropLayer,
-                                backdropOffsets = backdropOffsets,
                                 modifier = Modifier.align(Alignment.BottomCenter)
                             )
 

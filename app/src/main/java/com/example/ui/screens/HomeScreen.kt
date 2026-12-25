@@ -1,11 +1,11 @@
 package com.example.ui.screens
 
 import android.graphics.Bitmap
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -41,6 +41,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
@@ -69,7 +72,6 @@ fun HomeScreen(
     state: RewindUiState,
     loadIcon: (String) -> Bitmap?,
     getCachedIcon: (String) -> Bitmap? = { null },
-    onRefreshRoast: () -> Unit,
     onOpenAppDetail: (String) -> Unit,
     onManageApps: () -> Unit,
     onEnableDemo: () -> Unit,
@@ -89,23 +91,16 @@ fun HomeScreen(
         label = "animUnlocks"
     )
 
-    val dailyCap = state.preferences.dailyWastedLimitMinutes.coerceAtLeast(1)
-    val remaining = dailyCap - today.wastedMinutes
-    val progressTarget = (today.wastedMinutes.toFloat() / dailyCap.toFloat()).coerceIn(0f, 1f)
-    val progressAnim by animateFloatAsState(
-        targetValue = progressTarget,
+    val prodWastedTotal = (today.productiveMinutes + today.wastedMinutes).coerceAtLeast(1)
+    val prodShareTarget = if (today.productiveMinutes + today.wastedMinutes > 0) {
+        (today.productiveMinutes.toFloat() / prodWastedTotal.toFloat()).coerceIn(0f, 1f)
+    } else 0f
+    val prodShareAnim by animateFloatAsState(
+        targetValue = prodShareTarget,
         animationSpec = spring(dampingRatio = 0.85f),
-        label = "limitProg"
+        label = "focusBalanceAnim"
     )
-    val limitColor by animateColorAsState(
-        targetValue = when {
-            remaining < 0 -> c.wasted
-            progressTarget >= 0.85f -> c.harsh
-            progressTarget >= 0.60f -> c.warning
-            else -> c.productive
-        },
-        label = "limitColor"
-    )
+    val focusDiffMinutes = today.productiveMinutes - today.wastedMinutes
 
     val appsByPkg = remember(state.apps) { state.apps.associateBy { it.packageName } }
 
@@ -270,54 +265,76 @@ fun HomeScreen(
                     cornerRadius = 22.dp,
                     padding = 14.dp
                 ) {
-                    Text("WASTED LIMIT", style = MaterialTheme.typography.labelMedium.copy(fontSize = 10.sp), color = c.textSecondary)
+                    Text("FOCUS BALANCE", style = MaterialTheme.typography.labelMedium.copy(fontSize = 10.sp), color = c.textSecondary)
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = if (remaining < 0) "+${DurationFormatter.formatMinutes(-remaining)}" else DurationFormatter.formatMinutes(remaining),
+                        text = when {
+                            today.productiveMinutes == 0 && today.wastedMinutes == 0 -> "0m"
+                            focusDiffMinutes >= 0 -> "+${DurationFormatter.formatMinutes(focusDiffMinutes)}"
+                            else -> "-${DurationFormatter.formatMinutes(-focusDiffMinutes)}"
+                        },
                         style = MaterialTheme.typography.headlineLarge.copy(
                             fontSize = 22.sp,
                             fontFeatureSettings = "tnum"
                         ),
-                        color = if (remaining < 0) c.wasted else c.textPrimary,
+                        color = when {
+                            today.productiveMinutes == 0 && today.wastedMinutes == 0 -> c.textPrimary
+                            focusDiffMinutes >= 0 -> c.productive
+                            else -> c.wasted
+                        },
                         maxLines = 1
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        text = "${if (remaining < 0) "Over limit" else "Remaining"} · Cap ${DurationFormatter.formatMinutes(dailyCap)}",
+                        text = "${DurationFormatter.formatMinutes(today.productiveMinutes)} prod · ${DurationFormatter.formatMinutes(today.wastedMinutes)} wasted",
                         style = MaterialTheme.typography.labelSmall,
                         color = c.textTertiary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Spacer(Modifier.height(8.dp))
-                    Box(
+                    Canvas(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(7.dp)
                             .clip(CircleShape)
-                            .background(c.surfaceMuted)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(progressAnim)
-                                .fillMaxHeight()
-                                .clip(CircleShape)
-                                .background(limitColor)
-                        )
+                        val radius = CornerRadius(size.height / 2f, size.height / 2f)
+                        if (today.productiveMinutes == 0 && today.wastedMinutes == 0) {
+                            drawRoundRect(color = c.surfaceMuted, size = size, cornerRadius = radius)
+                        } else {
+                            val gapPx = 3.dp.toPx()
+                            val prodW = (size.width * prodShareAnim - gapPx * 0.5f).coerceAtLeast(0f)
+                            val wastedX = (prodW + gapPx).coerceAtMost(size.width)
+                            val wastedW = (size.width - wastedX).coerceAtLeast(0f)
+                            if (prodW > 0f) {
+                                drawRoundRect(
+                                    color = c.productive,
+                                    topLeft = Offset.Zero,
+                                    size = Size(prodW, size.height),
+                                    cornerRadius = radius
+                                )
+                            }
+                            if (wastedW > 0f) {
+                                drawRoundRect(
+                                    color = c.wasted,
+                                    topLeft = Offset(wastedX, 0f),
+                                    size = Size(wastedW, size.height),
+                                    cornerRadius = radius
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
         }
 
-        // Contextual Brutal Roast Banner
+        // Contextual Roast Banner
         state.roastAlert?.let { roast ->
             item(key = "home_roast_banner") {
                 StaggeredEntrance(3) {
-                    RoastBannerCard(
-                        roast = roast,
-                        onRefreshRoast = onRefreshRoast
-                    )
+                    RoastBannerCard(roast = roast)
                 }
             }
         }

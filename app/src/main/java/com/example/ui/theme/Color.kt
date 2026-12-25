@@ -4,74 +4,74 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 
-// Brand Accent (Samsung One UI Blue)
-val AccentTeal = Color(0xFF2563EB)
-val AccentBlue = Color(0xFF0284C7)
-val AccentTealBright = Color(0xFF3B82F6)
+// Brand Accent (Ice Blue & Pearl Ceramic)
+val AccentTeal = Color(0xFF006EE6)
+val AccentBlue = Color(0xFF1D6FD8)
+val AccentTealBright = Color(0xFF38BDF8)
 
-// Semantic Colors
-val ProductiveGreen = Color(0xFF2E7D5B)
-val ProductiveGreenBgLight = Color(0x1F2E7D5B)
-val ProductiveGreenBgDark = Color(0x2E34A874)
+// Semantic & Chart Palette (Nordic Sage, Glacier Blue & Coral)
+val ProductiveGreen = Color(0xFF2A9D8F)
+val ProductiveGreenBgLight = Color(0x162A9D8F)
+val ProductiveGreenBgDark = Color(0x284FD1C5)
 
-val NeutralSlate = Color(0xFF6B7B93)
-val NeutralSlateBgLight = Color(0x1A6B7B93)
-val NeutralSlateBgDark = Color(0x298798B3)
+val NeutralSlate = Color(0xFF7C96B6)
+val NeutralSlateBgLight = Color(0x187C96B6)
+val NeutralSlateBgDark = Color(0x268AA7CC)
 
-val WastedRed = Color(0xFFC04646)
-val WastedRedBgLight = Color(0x21C04646)
-val WastedRedBgDark = Color(0x30E05E5E)
+val WastedRed = Color(0xFFE06D6A)
+val WastedRedBgLight = Color(0x18E06D6A)
+val WastedRedBgDark = Color(0x2AF28482)
 
-val WarningAmber = Color(0xFFB5891B)
-val WarningAmberBgLight = Color(0x24B5891B)
-val WarningAmberBgDark = Color(0x30D4A62E)
+val WarningAmber = Color(0xFFD4943A)
+val WarningAmberBgLight = Color(0x1AD4943A)
+val WarningAmberBgDark = Color(0x2AF3BA63)
 
-val HarshOrange = Color(0xFFC96F28)
-val HarshOrangeBgLight = Color(0x24C96F28)
-val HarshOrangeBgDark = Color(0x30E68A3E)
+val HarshOrange = Color(0xFFDE7D5B)
+val HarshOrangeBgLight = Color(0x1ADE7D5B)
+val HarshOrangeBgDark = Color(0x2AF39A7D)
 
 // Capsule 5-state colors
-val CapsuleBlue = Color(0xFF2563EB)
-val CapsuleGreen = Color(0xFF16A34A)
-val CapsuleYellow = Color(0xFFCA8A04)
-val CapsuleOrange = Color(0xFFEA580C)
-val CapsuleRed = Color(0xFFDC2626)
+val CapsuleBlue = Color(0xFF1D6FD8)
+val CapsuleGreen = Color(0xFF2A9D8F)
+val CapsuleYellow = Color(0xFFD4943A)
+val CapsuleOrange = Color(0xFFDE7D5B)
+val CapsuleRed = Color(0xFFE06D6A)
 
-// Light Theme Surfaces
-val LightBg = Color(0xFFF3F4F6)
-val LightSurfaceGlass = Color(0xE6FFFFFF)
+// Light Theme Surfaces (Pearl Ceramic & Glacier Ice)
+val LightBg = Color(0xFFF5F8FC)
+val LightSurfaceGlass = Color(0xF2FFFFFF)
 val LightSurfaceSolid = Color(0xFFFFFFFF)
-val LightSurfaceMuted = Color(0xFFEBEDF0)
-val LightTextPrimary = Color(0xFF14171C)
-val LightTextSecondary = Color(0xFF5D6673)
-val LightTextTertiary = Color(0xFF838D9A)
-val LightBorder = Color(0x1414171C)
-val LightBorderStrong = Color(0x2414171C)
-val LightNavGlass = Color(0xA6FFFFFF)
-val LightNavPill = Color(0x222563EB)
+val LightSurfaceMuted = Color(0xFFEBF1F8)
+val LightTextPrimary = Color(0xFF0D1726)
+val LightTextSecondary = Color(0xFF4E5E75)
+val LightTextTertiary = Color(0xFF7B8BA3)
+val LightBorder = Color(0x140D1726)
+val LightBorderStrong = Color(0x26006EE6)
+val LightNavGlass = Color(0xE6F4F8FE)
+val LightNavPill = Color(0x24006EE6)
 
-// Dark Theme Surfaces (OLED Charcoal)
-val DarkBg = Color(0xFF0C0D10)
-val DarkSurfaceGlass = Color(0xE017191E)
-val DarkSurfaceSolid = Color(0xFF17191E)
-val DarkSurfaceMuted = Color(0xFF22252C)
-val DarkTextPrimary = Color(0xFFF3F5F8)
-val DarkTextSecondary = Color(0xFF9BA4B2)
-val DarkTextTertiary = Color(0xFF6F7887)
-val DarkBorder = Color(0x14FFFFFF)
-val DarkBorderStrong = Color(0x24FFFFFF)
-val DarkNavGlass = Color(0xA8181B22)
-val DarkNavPill = Color(0x2C3B82F6)
+// Dark Theme Surfaces (Midnight Sapphire Companion)
+val DarkBg = Color(0xFF090F1A)
+val DarkSurfaceGlass = Color(0xE0111B2E)
+val DarkSurfaceSolid = Color(0xFF111B2E)
+val DarkSurfaceMuted = Color(0xFF19263E)
+val DarkTextPrimary = Color(0xFFF1F5FA)
+val DarkTextSecondary = Color(0xFF9FB0C7)
+val DarkTextTertiary = Color(0xFF6A7D99)
+val DarkBorder = Color(0x16FFFFFF)
+val DarkBorderStrong = Color(0x2A38BDF8)
+val DarkNavGlass = Color(0xE0121D32)
+val DarkNavPill = Color(0x2E38BDF8)
 
-// Wrapped Spotify-Inspired Constants
-val WrappedSpotifyGreen = Color(0xFF1ED760)
-val WrappedSurfaceDark = Color(0xFF121212)
-val WrappedPink = Color(0xFFFF2E93)
-val WrappedOrange = Color(0xFFFF6B2B)
-val WrappedPurple = Color(0xFF2D1065)
-val WrappedForest = Color(0xFF0B3B24)
-val WrappedEmerald = Color(0xFF14833B)
-val WrappedMagenta = Color(0xFFC81D77)
+// Wrapped & Hero Accent Constants (Harmonized with Ice Blue & Nordic Sage)
+val WrappedSpotifyGreen = Color(0xFF38BDF8)
+val WrappedSurfaceDark = Color(0xFF0B1528)
+val WrappedPink = Color(0xFF3B82F6)
+val WrappedOrange = Color(0xFF0EA5E9)
+val WrappedPurple = Color(0xFF1E3A8A)
+val WrappedForest = Color(0xFF0E4D48)
+val WrappedEmerald = Color(0xFF2A9D8F)
+val WrappedMagenta = Color(0xFF2563EB)
 
 @Immutable
 data class RewindExtraColors(
@@ -113,7 +113,7 @@ val LightExtraColors = RewindExtraColors(
     border = LightBorder,
     borderStrong = LightBorderStrong,
     navGlass = LightNavGlass,
-    navBorder = Color(0x1714171C),
+    navBorder = Color(0x24006EE6),
     navPill = LightNavPill,
     productive = ProductiveGreen,
     productiveBg = ProductiveGreenBgLight,
@@ -127,9 +127,9 @@ val LightExtraColors = RewindExtraColors(
     harshBg = HarshOrangeBgLight,
     accentTeal = AccentTeal,
     accentBlue = AccentBlue,
-    accentSoft = Color(0x1F2563EB),
-    meshTopLeft = Color(0x162563EB),
-    meshTopRight = Color(0x120EA5E9)
+    accentSoft = Color(0x14006EE6),
+    meshTopLeft = Color(0x1C38BDF8),
+    meshTopRight = Color(0x14006EE6)
 )
 
 val DarkExtraColors = RewindExtraColors(
@@ -142,23 +142,23 @@ val DarkExtraColors = RewindExtraColors(
     border = DarkBorder,
     borderStrong = DarkBorderStrong,
     navGlass = DarkNavGlass,
-    navBorder = Color(0x1AFFFFFF),
+    navBorder = Color(0x2438BDF8),
     navPill = DarkNavPill,
-    productive = Color(0xFF47B382),
+    productive = Color(0xFF4FD1C5),
     productiveBg = ProductiveGreenBgDark,
-    neutral = Color(0xFF8C9CB5),
+    neutral = Color(0xFF8AA7CC),
     neutralBg = NeutralSlateBgDark,
-    wasted = Color(0xFFE56A6A),
+    wasted = Color(0xFFF28482),
     wastedBg = WastedRedBgDark,
-    warning = Color(0xFFE0B23A),
+    warning = Color(0xFFF3BA63),
     warningBg = WarningAmberBgDark,
-    harsh = Color(0xFFEB8F46),
+    harsh = Color(0xFFF39A7D),
     harshBg = HarshOrangeBgDark,
-    accentTeal = Color(0xFF3B82F6),
-    accentBlue = Color(0xFF38BDF8),
-    accentSoft = Color(0x283B82F6),
-    meshTopLeft = Color(0x212563EB),
-    meshTopRight = Color(0x1C38BDF8)
+    accentTeal = Color(0xFF38BDF8),
+    accentBlue = Color(0xFF60A5FA),
+    accentSoft = Color(0x2438BDF8),
+    meshTopLeft = Color(0x240EA5E9),
+    meshTopRight = Color(0x1E2563EB)
 )
 
 val LocalRewindColors = staticCompositionLocalOf { LightExtraColors }

@@ -1,18 +1,13 @@
 package com.example.ui.components
 
 import android.graphics.Bitmap
-import android.os.Build
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -48,7 +43,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Analytics
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.Analytics
 import androidx.compose.material.icons.rounded.ChatBubble
@@ -69,7 +63,6 @@ import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.Tag
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
@@ -84,21 +77,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.layer.GraphicsLayer
-import androidx.compose.ui.graphics.layer.drawLayer
-import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -107,7 +91,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
@@ -368,33 +351,17 @@ fun RewindTopBar(
     }
 }
 
-/** Non-recomposing coordinate holder for 120fps clipped backdrop blur. */
-class BackdropOffsetHolder {
-    var rootOffset: Offset = Offset.Zero
-    var rootReady: Boolean = false
-}
-
-/** Real frosted-glass blurred floating bottom navigation capsule (blurs ONLY the small 368x66dp pill region for 120fps). */
+/** Lightweight tinted Ice-Glass floating bottom navigation capsule with smooth gliding lens at native refresh rates. */
 @Composable
 fun FloatingGlassNavCapsule(
     activeTab: NavTab,
     onSelectTab: (NavTab) -> Unit,
-    backdropLayer: GraphicsLayer? = null,
-    backdropOffsets: BackdropOffsetHolder? = null,
     modifier: Modifier = Modifier
 ) {
     val c = RewindTheme.colors
     val tabs = remember { NavTab.entries }
     val activeIdx = tabs.indexOf(activeTab).coerceAtLeast(0)
     val haptics = LocalHapticFeedback.current
-    val pillBlurLayer = rememberGraphicsLayer()
-    val pillCoords = remember {
-        object {
-            var pos: Offset = Offset.Zero
-            var ready: Boolean = false
-        }
-    }
-    val supportsBackdropBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && backdropLayer != null
 
     Box(
         modifier = modifier
@@ -404,98 +371,78 @@ fun FloatingGlassNavCapsule(
         contentAlignment = Alignment.Center
     ) {
         val surfaceColor = MaterialTheme.colorScheme.surface
-        val glassFillBrush = remember(c.isDark, c.navGlass, surfaceColor, supportsBackdropBlur) {
-            if (supportsBackdropBlur) {
-                if (c.isDark) {
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = 0.13f),
-                            c.navGlass.copy(alpha = 0.56f),
-                            surfaceColor.copy(alpha = 0.64f)
-                        )
+        val glassFillBrush = remember(c.isDark, c.navGlass, surfaceColor) {
+            if (c.isDark) {
+                Brush.verticalGradient(
+                    colors = listOf(
+                        Color(0xE817253D),
+                        c.navGlass.copy(alpha = 0.90f),
+                        surfaceColor.copy(alpha = 0.92f)
                     )
-                } else {
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = 0.62f),
-                            c.navGlass.copy(alpha = 0.52f),
-                            surfaceColor.copy(alpha = 0.46f)
-                        )
-                    )
-                }
+                )
             } else {
-                if (c.isDark) {
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = 0.14f),
-                            c.navGlass.copy(alpha = 0.86f),
-                            surfaceColor.copy(alpha = 0.92f)
-                        )
+                Brush.verticalGradient(
+                    colors = listOf(
+                        Color(0xF5FFFFFF),
+                        c.navGlass.copy(alpha = 0.90f),
+                        Color(0xE6E7F1FD)
                     )
-                } else {
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = 0.92f),
-                            c.navGlass.copy(alpha = 0.84f),
-                            surfaceColor.copy(alpha = 0.78f)
-                        )
-                    )
-                }
+                )
             }
         }
         val glassSheenBrush = remember(c.isDark) {
             Brush.linearGradient(
                 colors = if (c.isDark) {
                     listOf(
-                        Color.White.copy(alpha = 0.15f),
-                        Color.White.copy(alpha = 0.03f),
+                        Color(0x2838BDF8),
+                        Color.White.copy(alpha = 0.04f),
                         Color.Transparent
                     )
                 } else {
                     listOf(
-                        Color.White.copy(alpha = 0.52f),
-                        Color.White.copy(alpha = 0.10f),
+                        Color.White.copy(alpha = 0.80f),
+                        Color(0x20BAE6FD),
                         Color.Transparent
                     )
                 }
             )
         }
-        val glassRimBrush = remember(c.isDark, c.textPrimary) {
+        val glassRimBrush = remember(c.isDark, c.accentBlue) {
             Brush.verticalGradient(
                 colors = if (c.isDark) {
                     listOf(
-                        Color.White.copy(alpha = 0.36f),
-                        Color.White.copy(alpha = 0.11f),
-                        Color.White.copy(alpha = 0.18f)
+                        Color.White.copy(alpha = 0.28f),
+                        c.accentBlue.copy(alpha = 0.16f),
+                        c.accentBlue.copy(alpha = 0.22f)
                     )
                 } else {
                     listOf(
-                        Color.White.copy(alpha = 0.96f),
-                        c.textPrimary.copy(alpha = 0.09f),
-                        c.textPrimary.copy(alpha = 0.16f)
+                        Color.White,
+                        c.accentBlue.copy(alpha = 0.16f),
+                        c.accentBlue.copy(alpha = 0.26f)
                     )
                 }
             )
         }
-        val activePillBrush = remember(c.isDark, c.accentTeal) {
+        val activePillBrush = remember(c.isDark, c.accentTeal, c.accentBlue) {
             if (c.isDark) {
                 Brush.verticalGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = 0.18f),
-                        c.accentTeal.copy(alpha = 0.24f)
+                        c.accentTeal.copy(alpha = 0.26f),
+                        c.accentBlue.copy(alpha = 0.16f)
                     )
                 )
             } else {
                 Brush.verticalGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = 0.86f),
-                        c.accentTeal.copy(alpha = 0.16f)
+                        Color.White.copy(alpha = 0.96f),
+                        Color(0xFFE1EFFE)
                     )
                 )
             }
         }
-        val activePillBorder = remember(c.isDark) {
-            if (c.isDark) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.92f)
+        val activePillBorder = remember(c.isDark, c.accentTeal) {
+            if (c.isDark) c.accentTeal.copy(alpha = 0.35f) else c.accentTeal.copy(alpha = 0.24f)
         }
 
         BoxWithConstraints(
@@ -503,55 +450,13 @@ fun FloatingGlassNavCapsule(
                 .fillMaxWidth()
                 .widthIn(max = 368.dp)
                 .height(66.dp)
-                .onGloballyPositioned { coords ->
-                    pillCoords.pos = coords.positionInRoot()
-                    pillCoords.ready = true
-                }
                 .shadow(
-                    elevation = if (c.isDark) 20.dp else 12.dp,
+                    elevation = if (c.isDark) 18.dp else 14.dp,
                     shape = CircleShape,
-                    ambientColor = Color.Black.copy(alpha = if (c.isDark) 0.50f else 0.14f),
-                    spotColor = Color.Black.copy(alpha = if (c.isDark) 0.50f else 0.16f)
+                    ambientColor = if (c.isDark) Color.Black.copy(alpha = 0.55f) else c.accentTeal.copy(alpha = 0.14f),
+                    spotColor = if (c.isDark) Color.Black.copy(alpha = 0.55f) else c.accentTeal.copy(alpha = 0.18f)
                 )
                 .clip(CircleShape)
-                .drawWithCache {
-                    val scaleFactor = 0.35f
-                    val bw = (size.width * scaleFactor).toInt().coerceAtLeast(1)
-                    val bh = (size.height * scaleFactor).toInt().coerceAtLeast(1)
-                    val blurPx = 9.dp.toPx()
-                    val cachedBlurEffect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        BlurEffect(
-                            radiusX = blurPx,
-                            radiusY = blurPx,
-                            edgeTreatment = TileMode.Clamp
-                        )
-                    } else null
-                    onDrawBehind {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-                            cachedBlurEffect != null &&
-                            backdropLayer != null &&
-                            backdropOffsets != null &&
-                            backdropOffsets.rootReady &&
-                            pillCoords.ready
-                        ) {
-                            val dx = pillCoords.pos.x - backdropOffsets.rootOffset.x
-                            val dy = pillCoords.pos.y - backdropOffsets.rootOffset.y
-                            pillBlurLayer.record(size = IntSize(bw, bh)) {
-                                scale(scaleFactor, scaleFactor, pivot = Offset.Zero) {
-                                    translate(left = -dx, top = -dy) {
-                                        drawLayer(backdropLayer)
-                                    }
-                                }
-                            }
-                            if (pillBlurLayer.renderEffect !== cachedBlurEffect) {
-                                pillBlurLayer.renderEffect = cachedBlurEffect
-                            }
-                            scale(1f / scaleFactor, 1f / scaleFactor, pivot = Offset.Zero) {
-                                drawLayer(pillBlurLayer)
-                            }
-                        }
-                    }
-                }
                 .background(glassFillBrush)
                 .background(glassSheenBrush)
                 .border(1.dp, glassRimBrush, CircleShape)
@@ -727,113 +632,57 @@ fun AppBadgeIcon(
     }
 }
 
-/** Escalating 3-tier Roast Banner with pulsing dot on Tier 3 critical alerts. */
+/** Clean contextual Roast Banner showing only target app name and roast quote. */
 @Composable
 fun RoastBannerCard(
     roast: RoastAlert,
-    onRefreshRoast: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val c = RewindTheme.colors
-    val (bg, border, accent) = when (roast.tier) {
-        3 -> Triple(c.wastedBg, c.wasted.copy(alpha = 0.38f), c.wasted)
-        2 -> Triple(c.harshBg, c.harsh.copy(alpha = 0.34f), c.harsh)
-        else -> Triple(c.warningBg, c.warning.copy(alpha = 0.30f), c.warning)
-    }
-
-    val infinite = rememberInfiniteTransition(label = "roastPulse")
-    val pulseAlpha by infinite.animateFloat(
-        initialValue = 1f,
-        targetValue = 0.35f,
-        animationSpec = infiniteRepeatable(tween(750), RepeatMode.Reverse),
-        label = "pulseAlpha"
-    )
     val shape = RoundedCornerShape(22.dp)
 
-    Row(
+    Column(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(bg)
-            .border(1.dp, border, shape)
-            .padding(horizontal = 14.dp, vertical = 13.dp),
-        verticalAlignment = Alignment.Top,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+            .background(c.wastedBg)
+            .border(1.dp, c.wasted.copy(alpha = 0.26f), shape)
+            .padding(horizontal = 15.dp, vertical = 14.dp)
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(c.textPrimary.copy(alpha = 0.06f))
-                    .padding(horizontal = 8.dp, vertical = 3.dp)
-            ) {
-                if (roast.tier == 3) {
-                    Box(
-                        modifier = Modifier
-                            .size(7.dp)
-                            .graphicsLayer { alpha = pulseAlpha }
-                            .clip(CircleShape)
-                            .background(c.wasted)
-                    )
-                    Spacer(Modifier.width(5.dp))
-                }
-                Text(
-                    text = "${roast.badgeTitle.uppercase()} · ${roast.appName.uppercase()}",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 9.5.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 0.5.sp
-                    ),
-                    color = accent,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Spacer(Modifier.height(7.dp))
-            AnimatedContent(
-                targetState = roast.message,
-                transitionSpec = {
-                    (fadeIn(tween(220)) + slideInVertically { it / 5 }) togetherWith fadeOut(tween(140))
-                },
-                label = "roastText"
-            ) { msg ->
-                Text(
-                    text = msg,
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        fontWeight = FontWeight.SemiBold,
-                        lineHeight = 19.sp
-                    ),
-                    color = c.textPrimary
-                )
-            }
-            Spacer(Modifier.height(4.dp))
+        Box(
+            modifier = Modifier
+                .clip(CircleShape)
+                .background(c.wasted.copy(alpha = 0.14f))
+                .padding(horizontal = 9.dp, vertical = 3.dp)
+        ) {
             Text(
-                text = "Pace: ~${roast.annualDaysProjected} full days burned per year",
-                style = MaterialTheme.typography.labelSmall,
-                color = c.textSecondary
+                text = roast.appName.uppercase(),
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 0.7.sp
+                ),
+                color = c.wasted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
-
-        Surface(
-            onClick = onRefreshRoast,
-            shape = CircleShape,
-            color = c.surfaceGlass,
-            modifier = Modifier
-                .minimumInteractiveComponentSize()
-                .testTag("refresh_roast_button")
-        ) {
-            Box(
-                modifier = Modifier.padding(10.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Refresh,
-                    contentDescription = "Next roast",
-                    tint = c.textPrimary,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
+        Spacer(Modifier.height(8.dp))
+        AnimatedContent(
+            targetState = roast.message,
+            transitionSpec = {
+                (fadeIn(tween(220)) + slideInVertically { it / 5 }) togetherWith fadeOut(tween(140))
+            },
+            label = "roastText"
+        ) { msg ->
+            Text(
+                text = msg,
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    lineHeight = 20.sp
+                ),
+                color = c.textPrimary
+            )
         }
     }
 }

@@ -196,14 +196,46 @@ fun AnalyticsScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(26.dp))
-                    .background(Brush.linearGradient(listOf(Color(0xFF1B1E26), Color(0xFF2D1B20))))
+                    .background(Brush.linearGradient(listOf(Color(0xFF0C1A32), Color(0xFF152E52))))
+                    .border(1.dp, Color(0x3338BDF8), RoundedCornerShape(26.dp))
                     .padding(18.dp)
             ) {
-                Text(
-                    text = "TIME YOU VANISHED · ${regretTab.uppercase()}",
-                    style = MaterialTheme.typography.labelMedium.copy(fontSize = 10.5.sp, letterSpacing = 0.8.sp),
-                    color = Color.White.copy(alpha = 0.65f)
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "TIME YOU VANISHED · ${regretTab.uppercase()}",
+                        style = MaterialTheme.typography.labelMedium.copy(fontSize = 10.5.sp, letterSpacing = 0.8.sp),
+                        color = Color.White.copy(alpha = 0.65f)
+                    )
+                    regret.weekOverWeekDeltaPercent?.let { delta ->
+                        val (trendLabel, trendTextColor, trendBgColor) = when {
+                            delta < 0 -> Triple("↓ ${-delta}% vs last wk", Color(0xFF4FD1C5), Color(0x284FD1C5))
+                            delta > 0 -> Triple("↑ +$delta% vs last wk", Color(0xFFF28482), Color(0x2AF28482))
+                            else -> Triple("0% vs last wk", Color(0xFF9FB0C7), Color(0x1EFFFFFF))
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(trendBgColor)
+                                .padding(horizontal = 9.dp, vertical = 3.dp)
+                                .testTag("analytics_wow_trend_pill")
+                        ) {
+                            Text(
+                                text = trendLabel,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = trendTextColor,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
                 Spacer(Modifier.height(6.dp))
                 Text(
                     text = DurationFormatter.formatDaysHoursMinutes(activeRegretMinutes),
@@ -214,9 +246,14 @@ fun AnalyticsScreen(
                     color = Color.White
                 )
                 Spacer(Modifier.height(6.dp))
+                val wowSubtext = if (regret.previousWeekWasted > 0) {
+                    "7d wasted: ${DurationFormatter.formatMinutes(regret.weekWasted)} vs ${DurationFormatter.formatMinutes(regret.previousWeekWasted)} prior week."
+                } else {
+                    if (regretDays >= 1) "That's $regretDays full day${if (regretDays == 1) "" else "s"} of your life. What exactly did you get in return?"
+                    else "Keep an eye on the clock—small daily leaks compound into weeks per year."
+                }
                 Text(
-                    text = if (regretDays >= 1) "That's $regretDays full day${if (regretDays == 1) "" else "s"} of your life. What exactly did you get in return?"
-                    else "Keep an eye on the clock—small daily leaks compound into weeks per year.",
+                    text = wowSubtext,
                     style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
                     color = Color.White.copy(alpha = 0.80f)
                 )
@@ -279,7 +316,7 @@ fun AnalyticsScreen(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(26.dp))
                     .background(WrappedSurfaceDark)
-                    .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(26.dp))
+                    .border(1.dp, Color(0x3338BDF8), RoundedCornerShape(26.dp))
             ) {
                 // Decorative geometric blobs
                 Canvas(modifier = Modifier.matchParentSize()) {

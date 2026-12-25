@@ -149,9 +149,14 @@ fun AppDetailSheet(
             Spacer(Modifier.height(18.dp))
 
             // Interactive Pinch-Zoom & Horizontally Scrollable Usage History Bar Chart
+            val historyBarColor = when (app.category) {
+                AppCategory.PRODUCTIVE -> c.productive
+                AppCategory.WASTED -> c.wasted
+                AppCategory.NEUTRAL -> c.accentBlue
+            }
             PinchZoomHistoryChart(
                 history = history,
-                barColor = Color(app.colorHex)
+                barColor = historyBarColor
             )
 
             Spacer(Modifier.height(20.dp))

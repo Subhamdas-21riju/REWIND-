@@ -22,9 +22,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -34,6 +36,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -51,7 +54,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.AppCategory
-import com.example.data.model.CapsuleCorner
 import com.example.domain.DurationFormatter
 import com.example.ui.RewindUiState
 import com.example.ui.components.AppBadgeIcon
@@ -71,9 +73,9 @@ fun AppsScreen(
     getCachedIcon: (String) -> Bitmap? = { null },
     onOpenAppDetail: (String) -> Unit,
     onToggleCapsule: (Boolean) -> Unit,
-    onSelectCorner: (CapsuleCorner) -> Unit,
+    onUpdateAppCategory: (String, AppCategory) -> Unit,
     onUpdateAppLimit: (String, Int) -> Unit,
-    onUnpinApp: (String) -> Unit,
+    onToggleAppPin: (String, Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val c = RewindTheme.colors
@@ -216,21 +218,6 @@ fun AppsScreen(
                             colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = c.accentTeal)
                         )
                     }
-                    Spacer(Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        CapsuleCorner.entries.forEach { corner ->
-                            OneUiFilterChip(
-                                label = corner.label,
-                                selected = state.preferences.capsuleCorner == corner,
-                                onClick = { onSelectCorner(corner) }
-                            )
-                        }
-                    }
                 }
             }
         }
@@ -284,7 +271,7 @@ fun AppsScreen(
                                     Text(entry.app.appName, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = c.textPrimary)
                                     Text("Today: ${DurationFormatter.formatMinutes(entry.minutes)}", style = MaterialTheme.typography.labelSmall, color = c.textSecondary)
                                 }
-                                TextButton(onClick = { onUnpinApp(entry.app.packageName) }) {
+                                TextButton(onClick = { onToggleAppPin(entry.app.packageName, false) }) {
                                     Text("Unpin", color = c.wasted)
                                 }
                             }
@@ -296,21 +283,27 @@ fun AppsScreen(
                             )
                         }
                     } else {
+                        val (catText, catBg) = when (entry.app.category) {
+                            AppCategory.PRODUCTIVE -> c.productive to c.productiveBg
+                            AppCategory.WASTED -> c.wasted to c.wastedBg
+                            AppCategory.NEUTRAL -> c.neutral to c.neutralBg
+                        }
+                        val nextCat = when (entry.app.category) {
+                            AppCategory.NEUTRAL -> AppCategory.WASTED
+                            AppCategory.WASTED -> AppCategory.PRODUCTIVE
+                            AppCategory.PRODUCTIVE -> AppCategory.NEUTRAL
+                        }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("app_row_${entry.app.appName.lowercase().replace(" ", "_")}")
                                 .clickable { onOpenAppDetail(entry.app.packageName) }
-                                .padding(vertical = 12.dp, horizontal = 14.dp),
+                                .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            AppBadgeIcon(app = entry.app, iconBitmap = bmp, size = 40.dp)
-                            Row(
-                                modifier = Modifier.weight(1f),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
+                            AppBadgeIcon(app = entry.app, iconBitmap = bmp, size = 38.dp)
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = entry.app.appName,
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
@@ -318,23 +311,50 @@ fun AppsScreen(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                if (entry.app.isPinnedToCapsule) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(7.dp)
-                                            .clip(CircleShape)
-                                            .background(c.accentTeal)
-                                    )
-                                }
+                                Text(
+                                    text = DurationFormatter.formatMinutes(entry.minutes),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    color = if (entry.app.category == AppCategory.WASTED) c.wasted else c.textSecondary
+                                )
                             }
-                            Text(
-                                text = DurationFormatter.formatMinutes(entry.minutes),
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    fontFeatureSettings = "tnum"
-                                ),
-                                color = if (entry.app.category == AppCategory.WASTED) c.wasted else c.textPrimary
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(CircleShape)
+                                    .background(catBg)
+                                    .clickable {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onUpdateAppCategory(entry.app.packageName, nextCat)
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = entry.app.category.label,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    color = catText,
+                                    maxLines = 1
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onToggleAppPin(entry.app.packageName, !entry.app.isPinnedToCapsule)
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = if (entry.app.isPinnedToCapsule) Icons.Rounded.Timer else Icons.Outlined.Timer,
+                                    contentDescription = if (entry.app.isPinnedToCapsule) "Unpin ${entry.app.appName} from Pop Timer Pill" else "Pin ${entry.app.appName} to Pop Timer Pill",
+                                    tint = if (entry.app.isPinnedToCapsule) c.accentTeal else c.textTertiary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
                     }
                 }

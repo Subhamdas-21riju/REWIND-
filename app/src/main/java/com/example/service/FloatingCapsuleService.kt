@@ -53,6 +53,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
 
 class FloatingCapsuleService : Service() {
@@ -73,11 +74,15 @@ class FloatingCapsuleService : Service() {
     private var isScreenInteractive = true
     private var lastAppliedCorner: CapsuleCorner? = null
     private var lastDateKey: String = DateUtil.todayKey()
+    private var lastVisualSignature: String? = null
+    private var lastTimerText: String? = null
+    private var lastDotColor: Int? = null
 
     // Session & today's live tracking anchored to elapsedRealtime to avoid drift
     private val elapsedExtraSeconds = mutableMapOf<String, Long>()
     private var sessionStartElapsedMs: Long = 0L
     private var lastTickElapsedMs: Long = 0L
+    private var lastMatchedForegroundMs: Long = 0L
     private var previousTimerMode: PillTimerMode? = null
     private var activeTrackedPackage: String? = null
 
@@ -96,7 +101,7 @@ class FloatingCapsuleService : Service() {
                 Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> {
                     isScreenInteractive = checkDeviceUnlockedAndAwake()
                     if (isScreenInteractive) {
-                        evaluateForegroundNow()
+                        serviceScope.launch { evaluateForegroundAsync() }
                     }
                 }
             }
@@ -229,10 +234,6 @@ class FloatingCapsuleService : Service() {
             gravity = Gravity.TOP or Gravity.START
             x = dm.widthPixels - dp(96) - marginPx
             y = dp(200)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                flags = flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
-                blurBehindRadius = dp(12)
-            }
         }
         layoutParams = lp
 
@@ -241,7 +242,7 @@ class FloatingCapsuleService : Service() {
             gravity = Gravity.CENTER_VERTICAL
             // Hidden by default until an enabled app opens; stays compact with zero tap expansion
             visibility = View.GONE
-            background = createPillBackground(dark = isDarkTheme(), alpha = 224)
+            background = createPillBackground(dark = isDarkTheme(), alpha = 236)
             setPadding(dp(12), dp(6), dp(12), dp(6))
             elevation = dp(6).toFloat()
         }
@@ -252,14 +253,14 @@ class FloatingCapsuleService : Service() {
             }
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#16A34A"))
+                setColor(Color.parseColor("#0F9D76"))
             }
         }
         dotView = dot
 
         val timer = TextView(this).apply {
             text = "00:00"
-            setTextColor(Color.parseColor("#F3F5F8"))
+            setTextColor(Color.parseColor("#0D1726"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             fontFeatureSettings = "tnum"
@@ -365,8 +366,23 @@ class FloatingCapsuleService : Service() {
                 previousTimerMode = prefs.capsuleTimerMode
 
                 pinnedApps = pinned
+                val previousUsage = usageByPackage
+                todayMap.forEach { (pkg, newMin) ->
+                    val oldMin = previousUsage[pkg] ?: 0
+                    if (newMin > oldMin) {
+                        val currentExtra = elapsedExtraSeconds[pkg] ?: 0L
+                        val reconciled = (currentExtra - (newMin - oldMin) * 60L).coerceAtLeast(0L)
+                        elapsedExtraSeconds[pkg] = reconciled
+                    }
+                }
                 usageByPackage = todayMap
                 currentPrefs = prefs
+
+                if (!prefs.capsuleEnabled) {
+                    clearActiveSession(hideImmediately = true)
+                    stopSelf()
+                    return@collect
+                }
 
                 if (modeChangedToSession && activeTrackedPackage != null) {
                     sessionStartElapsedMs = SystemClock.elapsedRealtime()
@@ -380,7 +396,7 @@ class FloatingCapsuleService : Service() {
                 }
 
                 applyVisualPreferences(forceCorner = false)
-                evaluateForegroundNow()
+                evaluateForegroundAsync()
             }
         }
     }
@@ -389,20 +405,25 @@ class FloatingCapsuleService : Service() {
         val container = rootView ?: return
         val dark = isDarkTheme()
         val alphaInt = (currentPrefs.capsuleOpacity.coerceIn(0.5f, 1f) * 255).toInt()
+        val targetScale = currentPrefs.capsuleScale.coerceIn(0.85f, 1.2f)
+        val cornerChanged = forceCorner || lastAppliedCorner != currentPrefs.capsuleCorner
+        val sig = "$dark:$alphaInt:$targetScale:${currentPrefs.capsuleCorner}"
+        if (sig == lastVisualSignature && !cornerChanged) return
+        lastVisualSignature = sig
+
         container.background = createPillBackground(dark = dark, alpha = alphaInt)
         container.setPadding(dp(12), dp(6), dp(12), dp(6))
 
-        val primaryTextColor = if (dark) Color.parseColor("#F3F5F8") else Color.parseColor("#14171C")
+        val primaryTextColor = if (dark) Color.parseColor("#F1F5FA") else Color.parseColor("#0D1726")
         timerView?.setTextColor(primaryTextColor)
 
-        val targetScale = currentPrefs.capsuleScale.coerceIn(0.85f, 1.2f)
         if (isPillVisible) {
             container.scaleX = targetScale
             container.scaleY = targetScale
         }
 
         val lp = layoutParams ?: return
-        if (forceCorner || lastAppliedCorner != currentPrefs.capsuleCorner) {
+        if (cornerChanged) {
             lastAppliedCorner = currentPrefs.capsuleCorner
             val dm = resources.displayMetrics
             val estWidth = container.width.takeIf { it > 0 } ?: dp(92)
@@ -412,8 +433,8 @@ class FloatingCapsuleService : Service() {
                 CapsuleCorner.BOTTOM_LEFT -> { lp.x = dp(12); lp.y = (dm.heightPixels - dp(190)).coerceAtLeast(dp(120)) }
                 CapsuleCorner.BOTTOM_RIGHT -> { lp.x = (dm.widthPixels - estWidth - dp(12)).coerceAtLeast(dp(12)); lp.y = (dm.heightPixels - dp(190)).coerceAtLeast(dp(120)) }
             }
+            runCatching { windowManager?.updateViewLayout(container, lp) }
         }
-        runCatching { windowManager?.updateViewLayout(container, lp) }
     }
 
     private fun startWatcher() {
@@ -421,35 +442,53 @@ class FloatingCapsuleService : Service() {
         tickJob = serviceScope.launch {
             while (isActive) {
                 if (isScreenInteractive) {
-                    evaluateForegroundNow()
+                    evaluateForegroundAsync()
                 } else {
                     clearActiveSession(hideImmediately = true)
                 }
-                delay(750L)
+                delay(650L)
             }
         }
     }
 
-    private fun evaluateForegroundNow() {
+    private suspend fun evaluateForegroundAsync() {
         val repo = (application as? RewindApplication)?.container?.repository ?: return
         if (!isScreenInteractive || !checkDeviceUnlockedAndAwake() || pinnedApps.isEmpty()) {
             clearActiveSession(hideImmediately = true)
             return
         }
 
-        val fg = repo.getForegroundPackage(currentPrefs.demoModeEnabled)
-        val matchedApp = if (fg != null && fg != packageName) {
+        val demoMode = currentPrefs.demoModeEnabled
+        val fg = withContext(Dispatchers.IO) {
+            repo.getForegroundPackage(demoMode)
+        }
+
+        // Hide immediately when user opens REWIND itself
+        if (fg == packageName) {
+            clearActiveSession(hideImmediately = true)
+            return
+        }
+
+        val matchedApp = if (fg != null) {
             pinnedApps.firstOrNull { it.packageName == fg }
         } else {
             null
         }
 
+        val nowElapsed = SystemClock.elapsedRealtime()
         if (matchedApp == null) {
-            clearActiveSession(hideImmediately = true)
+            // Brief 1.6s grace period prevents transient overlays/popups from hiding an active pill
+            val shouldKeepTransient = activeTrackedPackage != null &&
+                (nowElapsed - lastMatchedForegroundMs) < 1_600L
+            if (shouldKeepTransient) {
+                refreshDisplay()
+            } else {
+                clearActiveSession(hideImmediately = true)
+            }
             return
         }
 
-        val nowElapsed = SystemClock.elapsedRealtime()
+        lastMatchedForegroundMs = nowElapsed
         if (activeTrackedPackage != matchedApp.packageName) {
             activeTrackedPackage = matchedApp.packageName
             activeApp = matchedApp
@@ -477,6 +516,7 @@ class FloatingCapsuleService : Service() {
         activeApp = null
         sessionStartElapsedMs = 0L
         lastTickElapsedMs = 0L
+        lastMatchedForegroundMs = 0L
         if (hideImmediately) {
             hidePillImmediately()
         }
@@ -526,32 +566,39 @@ class FloatingCapsuleService : Service() {
             0L
         }
 
-        timerView?.text = when (currentPrefs.capsuleTimerMode) {
+        val nextText = when (currentPrefs.capsuleTimerMode) {
             PillTimerMode.CURRENT_SESSION -> DurationFormatter.formatSessionSeconds(sessionSeconds)
             PillTimerMode.TODAYS_TOTAL -> DurationFormatter.formatTimerSeconds(totalSeconds)
+        }
+        if (nextText != lastTimerText) {
+            lastTimerText = nextText
+            timerView?.text = nextText
         }
 
         val (health, _) = UsageAggregator.capsuleHealth(totalMin, active.dailyLimitMinutes)
         val dotColor = when (health) {
-            CapsuleHealth.TRACKING -> Color.parseColor("#2563EB")
-            CapsuleHealth.SAFE -> Color.parseColor("#16A34A")
-            CapsuleHealth.APPROACHING -> Color.parseColor("#CA8A04")
-            CapsuleHealth.NEAR_LIMIT -> Color.parseColor("#EA580C")
-            CapsuleHealth.EXCEEDED -> Color.parseColor("#DC2626")
+            CapsuleHealth.TRACKING -> Color.parseColor("#1D6FD8")
+            CapsuleHealth.SAFE -> Color.parseColor("#2A9D8F")
+            CapsuleHealth.APPROACHING -> Color.parseColor("#D4943A")
+            CapsuleHealth.NEAR_LIMIT -> Color.parseColor("#DE7D5B")
+            CapsuleHealth.EXCEEDED -> Color.parseColor("#E06D6A")
         }
-        (dotView?.background as? GradientDrawable)?.setColor(dotColor)
+        if (dotColor != lastDotColor) {
+            lastDotColor = dotColor
+            (dotView?.background as? GradientDrawable)?.setColor(dotColor)
+        }
     }
 
     private fun createPillBackground(dark: Boolean, alpha: Int): GradientDrawable {
         val bgColor = if (dark) {
-            Color.argb(alpha, 23, 25, 30)
+            Color.argb(alpha, 17, 27, 46)
         } else {
-            Color.argb(alpha, 255, 255, 255)
+            Color.argb(alpha, 245, 249, 255)
         }
         val borderColor = if (dark) {
-            Color.argb(38, 255, 255, 255)
+            Color.argb(56, 56, 189, 248)
         } else {
-            Color.argb(32, 20, 23, 28)
+            Color.argb(46, 0, 110, 230)
         }
         return GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE

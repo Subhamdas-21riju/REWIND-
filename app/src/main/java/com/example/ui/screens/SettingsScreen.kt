@@ -80,7 +80,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.BuildConfig
-import com.example.data.model.CapsuleCorner
 import com.example.data.model.PillTimerMode
 import com.example.data.model.RoastTone
 import com.example.data.model.ThemePreference
@@ -88,7 +87,6 @@ import com.example.domain.DurationFormatter
 import com.example.domain.RoastEngine
 import com.example.ui.RewindUiState
 import com.example.ui.components.OneUiCard
-import com.example.ui.components.OneUiFilterChip
 import com.example.ui.components.RoastBannerCard
 import com.example.ui.components.StaggeredEntrance
 import com.example.ui.theme.CapsuleGreen
@@ -102,13 +100,11 @@ import kotlin.math.roundToInt
 @Composable
 fun SettingsScreen(
     state: RewindUiState,
-    onDailyLimitChange: (Int) -> Unit,
     onToggleCapsule: (Boolean) -> Unit,
     onCapsuleTimerMode: (PillTimerMode) -> Unit,
     onCapsuleAutoSwitch: (Boolean) -> Unit,
     onCapsuleOpacity: (Float) -> Unit,
     onCapsuleScale: (Float) -> Unit,
-    onCapsuleCorner: (CapsuleCorner) -> Unit,
     onManagePinnedApps: () -> Unit = {},
     onRoastTone: (RoastTone) -> Unit,
     onTheme: (ThemePreference) -> Unit,
@@ -129,7 +125,6 @@ fun SettingsScreen(
     val haptics = LocalHapticFeedback.current
 
     val prefs = state.preferences
-    var limitSlider by remember(prefs.dailyWastedLimitMinutes) { mutableFloatStateOf(prefs.dailyWastedLimitMinutes.toFloat()) }
     var opacitySlider by remember(prefs.capsuleOpacity) { mutableFloatStateOf(prefs.capsuleOpacity) }
     var scaleSlider by remember(prefs.capsuleScale) { mutableFloatStateOf(prefs.capsuleScale) }
     var showRoastPreview by remember { mutableStateOf(false) }
@@ -188,34 +183,9 @@ fun SettingsScreen(
         contentPadding = PaddingValues(bottom = 106.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Daily Accountability Limit
-        item(key = "settings_limits") {
-            StaggeredEntrance(0) {
-                OneUiCard {
-                    Text("Accountability Limits", style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
-                    Spacer(Modifier.height(10.dp))
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Daily wasted-time limit", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
-                        Text(
-                            text = DurationFormatter.formatMinutes(limitSlider.roundToInt()),
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold, fontFeatureSettings = "tnum"),
-                            color = c.textPrimary
-                        )
-                    }
-                    Slider(
-                        value = limitSlider,
-                        onValueChange = { limitSlider = ((it / 15f).roundToInt() * 15).toFloat() },
-                        onValueChangeFinished = { onDailyLimitChange(limitSlider.roundToInt()) },
-                        valueRange = 30f..360f,
-                        colors = SliderDefaults.colors(thumbColor = c.accentTeal, activeTrackColor = c.accentTeal)
-                    )
-                }
-            }
-        }
-
         // Pop Timer Pill Section
         item(key = "settings_pop_pill") {
-            StaggeredEntrance(1) {
+            StaggeredEntrance(0) {
             val pinnedApps = remember(state.apps) { state.apps.filter { it.isPinnedToCapsule } }
             val previewApp = pinnedApps.firstOrNull() ?: state.apps.firstOrNull()
             val previewTodayMinutes = remember(state.todayAggregate, previewApp) {
@@ -366,17 +336,6 @@ fun SettingsScreen(
                     valueRange = 0.85f..1.20f,
                     colors = SliderDefaults.colors(thumbColor = c.accentTeal, activeTrackColor = c.accentTeal)
                 )
-                Spacer(Modifier.height(4.dp))
-                Text("Default corner", style = MaterialTheme.typography.labelSmall, color = c.textSecondary)
-                Spacer(Modifier.height(6.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    CapsuleCorner.entries.forEach { corner ->
-                        OneUiFilterChip(corner.label, prefs.capsuleCorner == corner, { onCapsuleCorner(corner) })
-                    }
-                }
 
                 Spacer(Modifier.height(14.dp))
                 HorizontalDivider(color = c.border, thickness = 1.dp)
@@ -635,7 +594,7 @@ fun SettingsScreen(
                 Text("Roast Preview", style = MaterialTheme.typography.headlineMedium, color = c.textPrimary)
                 Spacer(Modifier.height(12.dp))
                 if (preview != null) {
-                    RoastBannerCard(roast = preview, onRefreshRoast = {})
+                    RoastBannerCard(roast = preview)
                 } else {
                     Text("No wasted app usage yet today. Stay sharp!", style = MaterialTheme.typography.bodyMedium, color = c.textSecondary)
                 }

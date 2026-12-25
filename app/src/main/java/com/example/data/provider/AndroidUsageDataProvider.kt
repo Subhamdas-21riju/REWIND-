@@ -214,6 +214,19 @@ class AndroidUsageDataProvider(
         )
     }
 
+    private fun isTransientSystemOverlay(pkg: String): Boolean {
+        if (pkg == "android" ||
+            pkg == "com.android.systemui" ||
+            pkg == "com.android.permissioncontroller" ||
+            pkg == "com.google.android.permissioncontroller"
+        ) return true
+        val lower = pkg.lowercase()
+        return lower.contains("inputmethod") ||
+            lower.contains("honeyboard") ||
+            lower.contains("gboard") ||
+            lower.contains("swiftkey")
+    }
+
     override fun getForegroundPackage(): String? {
         if (!PermissionHelper.hasUsageStatsPermission(context)) {
             resetForegroundTracking()
@@ -240,10 +253,14 @@ class AndroidUsageDataProvider(
                 val ts = ev.timeStamp
                 if (ts > maxTs) maxTs = ts
 
+                @Suppress("DEPRECATION")
+                val isForegroundEvent = ev.eventType == UsageEvents.Event.ACTIVITY_RESUMED ||
+                    ev.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND
+
                 when {
-                    ev.eventType == UsageEvents.Event.ACTIVITY_RESUMED -> {
+                    isForegroundEvent -> {
                         val pkg = ev.packageName
-                        if (!pkg.isNullOrBlank()) {
+                        if (!pkg.isNullOrBlank() && !isTransientSystemOverlay(pkg)) {
                             latestPkg = pkg
                             sawStateEvent = true
                         }
@@ -263,10 +280,13 @@ class AndroidUsageDataProvider(
         } else if (isColdStart && lastKnownForegroundPkg == null) {
             // Fallback on service cold start if no events fell inside the last 30 min
             val stats = runCatching {
-                usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, now - 3_600_000L, now)
+                usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, now - 7_200_000L, now)
             }.getOrNull()
             val recent = stats
-                ?.filter { !it.packageName.isNullOrBlank() && it.lastTimeUsed >= now - 1_800_000L }
+                ?.filter {
+                    val pkg = it.packageName
+                    !pkg.isNullOrBlank() && !isTransientSystemOverlay(pkg) && it.lastTimeUsed >= now - 3_600_000L
+                }
                 ?.maxByOrNull { it.lastTimeUsed }
             lastKnownForegroundPkg = recent?.packageName
         }

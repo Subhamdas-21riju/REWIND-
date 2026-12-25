@@ -141,6 +141,7 @@ class RewindViewModel(
 
         val todayKeys = UsageAggregator.filterKeys(sortedKeys, DateRangePreset.TODAY)
         val weekKeys = UsageAggregator.filterKeys(sortedKeys, DateRangePreset.WEEK)
+        val prevWeekKeys = if (sortedKeys.size > 7) sortedKeys.dropLast(7).takeLast(7) else emptyList()
         val monthKeys = UsageAggregator.filterKeys(sortedKeys, DateRangePreset.MONTH)
         val quarterKeys = UsageAggregator.filterKeys(sortedKeys, DateRangePreset.QUARTER)
         val yearKeys = UsageAggregator.filterKeys(sortedKeys, DateRangePreset.YEAR)
@@ -148,6 +149,9 @@ class RewindViewModel(
 
         val todayAgg = UsageAggregator.aggregatePreGrouped(data.apps, appMap, unlocksMap, usageByDate, todayKeys)
         val weekAgg = UsageAggregator.aggregatePreGrouped(data.apps, appMap, unlocksMap, usageByDate, weekKeys)
+        val prevWeekAgg = if (prevWeekKeys.isNotEmpty()) {
+            UsageAggregator.aggregatePreGrouped(data.apps, appMap, unlocksMap, usageByDate, prevWeekKeys)
+        } else null
         val analyticsAgg = when {
             preset == DateRangePreset.TODAY -> todayAgg
             preset == DateRangePreset.WEEK || analyticsKeys == weekKeys -> weekAgg
@@ -165,6 +169,7 @@ class RewindViewModel(
         val regret = UsageAggregator.buildRegretSummaryFromAggregates(
             today = todayAgg,
             week = weekAgg,
+            previousWeek = prevWeekAgg,
             month = monthAgg,
             year = yearAgg,
             all = allAgg,
@@ -277,6 +282,10 @@ class RewindViewModel(
     fun refreshPermissions(forceFullSync: Boolean = false) {
         val snap = PermissionHelper.snapshot(getApplication())
         permissionsState.value = snap
+        ensureCapsuleServiceRunning(
+            capsuleEnabled = uiState.value.preferences.capsuleEnabled,
+            overlayGranted = snap.overlayGranted
+        )
         if (snap.usageAccessGranted) {
             val now = SystemClock.elapsedRealtime()
             if (forceFullSync || now - lastAutoSyncElapsedMs >= 20_000L) {
@@ -346,9 +355,28 @@ class RewindViewModel(
     }
 
     fun setAppPinned(packageName: String, pinned: Boolean) {
+        val ctx = getApplication<Application>()
         viewModelScope.launch {
             repository.updateAppPinned(packageName, pinned)
+            if (pinned) {
+                if (PermissionHelper.hasOverlayPermission(ctx)) {
+                    if (!uiState.value.preferences.capsuleEnabled) {
+                        repository.setCapsuleEnabled(true)
+                    }
+                    ensureCapsuleServiceRunning(capsuleEnabled = true, overlayGranted = true)
+                }
+            }
             _toastEvent.emit(if (pinned) "Pinned to Floating Capsule" else "Removed from Floating Capsule")
+        }
+    }
+
+    fun ensureCapsuleServiceRunning(
+        capsuleEnabled: Boolean = uiState.value.preferences.capsuleEnabled,
+        overlayGranted: Boolean = uiState.value.permissions.overlayGranted
+    ) {
+        val ctx = getApplication<Application>()
+        if (capsuleEnabled && overlayGranted && PermissionHelper.hasOverlayPermission(ctx)) {
+            FloatingCapsuleService.start(ctx)
         }
     }
 

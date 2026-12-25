@@ -64,6 +64,8 @@ data class UsageAggregate(
 data class RegretSummary(
     val todayWasted: Int,
     val weekWasted: Int,
+    val previousWeekWasted: Int,
+    val weekOverWeekDeltaPercent: Int?,
     val monthWasted: Int,
     val yearWasted: Int,
     val lifetimeWasted: Int,
@@ -227,14 +229,23 @@ object UsageAggregator {
     fun buildRegretSummaryFromAggregates(
         today: UsageAggregate,
         week: UsageAggregate,
+        previousWeek: UsageAggregate?,
         month: UsageAggregate,
         year: UsageAggregate,
         all: UsageAggregate,
         totalDaysTracked: Int
     ): RegretSummary {
+        val prevWasted = previousWeek?.wastedMinutes ?: 0
+        val wowDelta = if (previousWeek != null && prevWasted > 0 && totalDaysTracked >= 8) {
+            kotlin.math.round(((week.wastedMinutes - prevWasted).toFloat() / prevWasted.toFloat()) * 100f).toInt()
+        } else {
+            null
+        }
         return RegretSummary(
             todayWasted = today.wastedMinutes,
             weekWasted = week.wastedMinutes,
+            previousWeekWasted = prevWasted,
+            weekOverWeekDeltaPercent = wowDelta,
             monthWasted = month.wastedMinutes,
             yearWasted = year.wastedMinutes,
             lifetimeWasted = all.wastedMinutes,
@@ -256,10 +267,12 @@ object UsageAggregator {
     ): RegretSummary {
         val today = aggregate(apps, usageRows, summaries, filterKeys(sortedKeys, DateRangePreset.TODAY))
         val week = aggregate(apps, usageRows, summaries, filterKeys(sortedKeys, DateRangePreset.WEEK))
+        val prevWeekKeys = if (sortedKeys.size > 7) sortedKeys.dropLast(7).takeLast(7) else emptyList()
+        val prevWeek = if (prevWeekKeys.isNotEmpty()) aggregate(apps, usageRows, summaries, prevWeekKeys) else null
         val month = aggregate(apps, usageRows, summaries, filterKeys(sortedKeys, DateRangePreset.MONTH))
         val year = aggregate(apps, usageRows, summaries, filterKeys(sortedKeys, DateRangePreset.YEAR))
         val all = aggregate(apps, usageRows, summaries, filterKeys(sortedKeys, DateRangePreset.ALL))
-        return buildRegretSummaryFromAggregates(today, week, month, year, all, sortedKeys.size)
+        return buildRegretSummaryFromAggregates(today, week, prevWeek, month, year, all, sortedKeys.size)
     }
 
     fun capsuleHealth(usedMinutes: Float, limitMinutes: Int): Pair<CapsuleHealth, String> {
