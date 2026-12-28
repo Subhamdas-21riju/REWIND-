@@ -1,12 +1,16 @@
-name: Build REWIND APK
+name: Build & Release REWIND APK
 
 on:
   push:
     branches: [ main, master ]
+    tags: [ 'v*' ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
-  build-apk:
+  build-and-release:
     runs-on: ubuntu-latest
 
     steps:
@@ -55,6 +59,53 @@ jobs:
             ./gradlew :app:assembleDebug --no-daemon
           else
             gradle :app:assembleDebug --no-daemon
+          fi
+
+      - name: Prepare Release APK & Notes
+        run: |
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            RELEASE_TAG="${{ github.ref_name }}"
+          else
+            RELEASE_TAG="v1.1.${{ github.run_number }}"
+          fi
+          echo "RELEASE_TAG=$RELEASE_TAG" >> "$GITHUB_ENV"
+
+          mkdir -p release-assets
+          cp app/build/outputs/apk/debug/app-debug.apk "release-assets/REWIND-${RELEASE_TAG}.apk"
+
+          cat <<'EOF' > release_notes.md
+          ## About REWIND
+          **REWIND — Smart Screen Time** is a privacy-first, offline-first Android digital accountability app. Because total screen time alone never tells the whole story, REWIND separates your **Productive**, **Normal**, and **Wasted** hours locally on your device—with zero cloud tracking, accounts, or ads.
+
+          ## Features
+          - **Live Usage Tracking & Focus Balance:** Real-time daily stats via Android `UsageStatsManager` (with split-screen and pop-up multi-window support), unlock count, Focus Balance score, and customizable accountability Roast Alerts.
+          - **24-Hour & Week-Paged Analytics:** Interactive 24-hour activity timeline, 7-day Sunday–Saturday bar comparison synced with an hourly heatmap, 12-month trend chart, and custom date ranges.
+          - **Pop Timer Pill (Floating Capsule):** Live floating timer for pinned apps with limit alerts, corner/opacity/scale controls, and smart Auto Hide during captures, screen recordings, and fullscreen video playback.
+          - **2×1 Frosted Glass Home-Screen Widgets:** Three dark frosted pill widgets (*Today Wasted Time*, *This Year Wasted Time*, and *Year Productive Time*) with live percentage share rings.
+          - **REWIND Wrapped Hub & Story Slides:** Full-screen Wrapped hub with unlock countdown, expandable monthly archives, a 4×2 hero tile for the latest completed month, shareable summary cards, and an Annual Wrapped unlocked after a full year.
+          - **Themes & Local Backup:** Light, Dark, AMOLED, and System themes plus on-device JSON/CSV export and restore.
+
+          ---
+          *Built by Subham Das · Download the APK file from the Assets section below to install or update.*
+          EOF
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          APK_FILE="release-assets/REWIND-${RELEASE_TAG}.apk"
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" "$APK_FILE" --clobber
+            gh release edit "$RELEASE_TAG" \
+              --title "REWIND ${RELEASE_TAG}" \
+              --notes-file release_notes.md \
+              --latest
+          else
+            gh release create "$RELEASE_TAG" "$APK_FILE" \
+              --title "REWIND ${RELEASE_TAG}" \
+              --notes-file release_notes.md \
+              --target "${{ github.sha }}" \
+              --latest
           fi
 
       - name: Upload APK artifact
