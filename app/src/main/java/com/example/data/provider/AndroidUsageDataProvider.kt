@@ -99,8 +99,8 @@ class AndroidUsageDataProvider(
             val end = if (daysAgo == 0) now else DateUtil.endOfDayMillis(dateKey)
             if (start >= end) continue
 
-            // Look back 4h before midnight so sessions already open at 00:00 are captured accurately
-            val queryStart = start - 4 * 3_600_000L
+            // Look back 12h before midnight so overnight or evening sessions still open at 00:00 are captured accurately
+            val queryStart = start - 12 * 3_600_000L
 
             val appMillis = mutableMapOf<String, Long>()
             val appOpens = mutableMapOf<String, Int>()
@@ -165,21 +165,17 @@ class AndroidUsageDataProvider(
                         @Suppress("DEPRECATION")
                         UsageEvents.Event.ACTIVITY_RESUMED,
                         UsageEvents.Event.MOVE_TO_FOREGROUND -> {
-                            if (!isTransientSystemOverlay(pkg)) {
-                                // Flush any other foreground app before starting this app
-                                pkgStartMs.keys.filter { it != pkg }.forEach { other ->
-                                    flushPkg(other, ts)
-                                }
-                                if (pkg !in launcherPackages && isTrackedApp(pkg)) {
-                                    val classKey = event.className ?: ""
-                                    activeClasses.getOrPut(pkg) { mutableSetOf() }.add(classKey)
-                                    if (pkgStartMs[pkg] == null) {
-                                        pkgStartMs[pkg] = ts
-                                        if (ts >= start) {
-                                            val prevPause = lastPausedMs[pkg] ?: 0L
-                                            if (ts - prevPause > 2_000L) {
-                                                appOpens[pkg] = (appOpens[pkg] ?: 0) + 1
-                                            }
+                            if (!isTransientSystemOverlay(pkg) && pkg !in launcherPackages && isTrackedApp(pkg)) {
+                                // Do not kill other active apps here: Split Screen, Pop-up View, PiP,
+                                // and overlays allow multiple activities to remain resumed simultaneously.
+                                val classKey = event.className ?: ""
+                                activeClasses.getOrPut(pkg) { mutableSetOf() }.add(classKey)
+                                if (pkgStartMs[pkg] == null) {
+                                    pkgStartMs[pkg] = ts
+                                    if (ts >= start) {
+                                        val prevPause = lastPausedMs[pkg] ?: 0L
+                                        if (ts - prevPause > 2_000L) {
+                                            appOpens[pkg] = (appOpens[pkg] ?: 0) + 1
                                         }
                                     }
                                 }
@@ -192,15 +188,31 @@ class AndroidUsageDataProvider(
                             val classKey = event.className ?: ""
                             val classes = activeClasses[pkg]
                             if (classes != null) {
-                                classes.remove(classKey)
+                                if (classKey.isEmpty() || !classes.remove(classKey)) {
+                                    if (classes.size <= 1) classes.clear()
+                                }
                                 if (classes.isEmpty()) {
                                     flushPkg(pkg, ts)
                                 }
                             }
                         }
+                        else -> {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+                                event.eventType == EVENT_ACTIVITY_DESTROYED
+                            ) {
+                                val classKey = event.className ?: ""
+                                val classes = activeClasses[pkg]
+                                if (classes != null) {
+                                    classes.remove(classKey)
+                                    if (classes.isEmpty()) {
+                                        flushPkg(pkg, ts)
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
-                // Flush still-open foreground app up to window end
+                // Flush still-open foreground apps up to window end
                 flushAll(end)
             }
 
@@ -218,9 +230,9 @@ class AndroidUsageDataProvider(
                 }
             }
 
-            appMillis.forEach { (pkg, ms) ->
-                // Round to nearest minute cleanly once usage >= 20s so totals match Android Digital Wellbeing
-                val minutes = if (ms < 20_000L) 0 else ((ms + 30_000L) / 60_000L).toInt()
+            // Allocate minutes via Largest Remainder so short sessions (< 30s) still sum accurately to total ms
+            val allocatedMinutes = allocateRoundedMinutes(appMillis)
+            allocatedMinutes.forEach { (pkg, minutes) ->
                 if (minutes > 0) {
                     dailyUsage.add(
                         DailyAppUsage(
@@ -240,7 +252,7 @@ class AndroidUsageDataProvider(
                 for (h in 0..23) {
                     val map = hourMillis[h]
                     val sumMs = map.values.sum()
-                    val totalHrMin = if (sumMs < 20_000L) 0 else ((sumMs + 30_000L) / 60_000L).toInt()
+                    val totalHrMin = ((sumMs + 30_000L) / 60_000L).toInt().coerceIn(0, 60)
                     val topPkg = map.maxByOrNull { it.value }?.key ?: ""
                     hourlyBuckets.add(
                         HourlyBucket(
@@ -295,13 +307,20 @@ class AndroidUsageDataProvider(
         if (pkg == "android" ||
             pkg == "com.android.systemui" ||
             pkg == "com.android.permissioncontroller" ||
-            pkg == "com.google.android.permissioncontroller"
+            pkg == "com.google.android.permissioncontroller" ||
+            pkg == "com.android.intentresolver" ||
+            pkg == "com.samsung.android.app.sharesheet" ||
+            pkg == "com.samsung.android.app.cocktailbarservice" ||
+            pkg == "com.samsung.android.app.smartcapture" ||
+            pkg == "com.samsung.android.game.gametools" ||
+            pkg == "com.google.android.gms"
         ) return true
         val lower = pkg.lowercase()
         return lower.contains("inputmethod") ||
             lower.contains("honeyboard") ||
             lower.contains("gboard") ||
-            lower.contains("swiftkey")
+            lower.contains("swiftkey") ||
+            lower.contains("biometrics")
     }
 
     private fun loadLauncherPackages(pm: PackageManager): Set<String> {
@@ -432,7 +451,7 @@ class AndroidUsageDataProvider(
         val now = System.currentTimeMillis()
         if (start >= now) return 0L
 
-        val queryStart = start - 4 * 3_600_000L
+        val queryStart = start - 12 * 3_600_000L
         val events = runCatching { usm.queryEvents(queryStart, now) }.getOrNull() ?: return 0L
         val ev = UsageEvents.Event()
         val activeClasses = mutableSetOf<String>()
@@ -466,8 +485,6 @@ class AndroidUsageDataProvider(
                     if (pkg == packageName) {
                         activeClasses.add(ev.className ?: "")
                         if (openStartMs == null) openStartMs = ts
-                    } else if (!isTransientSystemOverlay(pkg)) {
-                        closeOpen(ts)
                     }
                 }
                 @Suppress("DEPRECATION")
@@ -475,6 +492,20 @@ class AndroidUsageDataProvider(
                 UsageEvents.Event.ACTIVITY_STOPPED,
                 UsageEvents.Event.MOVE_TO_BACKGROUND -> {
                     if (pkg == packageName) {
+                        val cls = ev.className ?: ""
+                        if (cls.isEmpty() || !activeClasses.remove(cls)) {
+                            if (activeClasses.size <= 1) activeClasses.clear()
+                        }
+                        if (activeClasses.isEmpty()) {
+                            closeOpen(ts)
+                        }
+                    }
+                }
+                else -> {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+                        ev.eventType == EVENT_ACTIVITY_DESTROYED &&
+                        pkg == packageName
+                    ) {
                         activeClasses.remove(ev.className ?: "")
                         if (activeClasses.isEmpty()) {
                             closeOpen(ts)
@@ -485,6 +516,39 @@ class AndroidUsageDataProvider(
         }
         closeOpen(now)
         return (totalMs / 1_000L).coerceAtLeast(0L)
+    }
+
+    internal companion object {
+        private const val EVENT_ACTIVITY_DESTROYED = 24
+
+        internal fun allocateRoundedMinutes(appMillis: Map<String, Long>): Map<String, Int> {
+            val totalMs = appMillis.values.sum()
+            if (totalMs <= 0L) return emptyMap()
+            val targetTotalMinutes = ((totalMs + 30_000L) / 60_000L).toInt()
+            if (targetTotalMinutes <= 0) return emptyMap()
+
+            val base = LinkedHashMap<String, Int>(appMillis.size)
+            var sumBase = 0
+            val remainders = ArrayList<Pair<String, Long>>(appMillis.size)
+            appMillis.forEach { (pkg, ms) ->
+                if (ms > 0L) {
+                    val mins = (ms / 60_000L).toInt()
+                    base[pkg] = mins
+                    sumBase += mins
+                    remainders.add(pkg to (ms % 60_000L))
+                }
+            }
+            var extra = (targetTotalMinutes - sumBase).coerceAtLeast(0)
+            if (extra > 0) {
+                remainders.sortByDescending { it.second }
+                for (i in 0 until minOf(extra, remainders.size)) {
+                    val (pkg, rem) = remainders[i]
+                    if (rem <= 0L) break
+                    base[pkg] = (base[pkg] ?: 0) + 1
+                }
+            }
+            return base
+        }
     }
 
     fun getCachedIcon(packageName: String): Bitmap? = iconCache.get(packageName)

@@ -1,5 +1,6 @@
 package com.example
 
+import com.example.data.provider.AndroidUsageDataProvider
 import com.example.domain.DurationFormatter
 import com.example.widget.RewindWidgetRenderer
 import org.junit.Assert.assertEquals
@@ -20,6 +21,19 @@ class ExampleUnitTest {
         assertEquals(0, RewindWidgetRenderer.computePercent(30, 0))
         assertEquals(44, RewindWidgetRenderer.computePercent(44, 100))
         assertEquals(100, RewindWidgetRenderer.computePercent(120, 100))
+    }
+
+    @Test
+    fun allocateRoundedMinutes_preservesExactTotalWithoutDroppingSub30sSessions() {
+        val alloc = AndroidUsageDataProvider.allocateRoundedMinutes(
+            mapOf(
+                "com.a" to 25_000L, // 25s
+                "com.b" to 25_000L, // 25s
+                "com.c" to 25_000L, // 25s
+                "com.d" to 15_000L  // 15s -> total = 90s = 2m rounded
+            )
+        )
+        assertEquals(2, alloc.values.sum())
     }
 }
 
