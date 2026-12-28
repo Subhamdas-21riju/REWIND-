@@ -16,7 +16,8 @@ data class PermissionStatusSnapshot(
     val usageAccessGranted: Boolean,
     val overlayGranted: Boolean,
     val notificationsGranted: Boolean,
-    val batteryUnrestricted: Boolean
+    val batteryUnrestricted: Boolean,
+    val accessibilityGranted: Boolean = false
 )
 
 object PermissionHelper {
@@ -26,7 +27,8 @@ object PermissionHelper {
             usageAccessGranted = hasUsageStatsPermission(context),
             overlayGranted = hasOverlayPermission(context),
             notificationsGranted = hasNotificationPermission(context),
-            batteryUnrestricted = isIgnoringBatteryOptimizations(context)
+            batteryUnrestricted = isIgnoringBatteryOptimizations(context),
+            accessibilityGranted = hasAccessibilityServiceEnabled(context)
         )
     }
 
@@ -67,6 +69,20 @@ object PermissionHelper {
         return pm.isIgnoringBatteryOptimizations(context.packageName)
     }
 
+    fun hasAccessibilityServiceEnabled(context: Context): Boolean {
+        if (com.example.service.CapsuleAccessibilityService.isConnected) return true
+        val enabled = Settings.Secure.getString(
+            context.contentResolver,
+            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+        ) ?: return false
+        val pkg = context.packageName
+        val targetFull = "$pkg/com.example.service.CapsuleAccessibilityService"
+        val targetShort = "$pkg/.service.CapsuleAccessibilityService"
+        return enabled.split(':').any { entry ->
+            entry.equals(targetFull, ignoreCase = true) || entry.equals(targetShort, ignoreCase = true)
+        }
+    }
+
     fun usageAccessSettingsIntent(context: Context): Intent {
         return Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).apply {
             data = Uri.fromParts("package", context.packageName, null)
@@ -89,6 +105,10 @@ object PermissionHelper {
             Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
             Uri.parse("package:${context.packageName}")
         ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+
+    fun accessibilitySettingsIntent(context: Context): Intent {
+        return Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
 
     fun appDetailsIntent(context: Context): Intent {

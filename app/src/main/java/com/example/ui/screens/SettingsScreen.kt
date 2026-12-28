@@ -445,6 +445,17 @@ fun SettingsScreen(
                         )
                     }
                 }
+                Spacer(Modifier.height(8.dp))
+                PermissionBadgeRow(
+                    title = if (state.permissions.accessibilityGranted) {
+                        "Smart App Trigger · No idle notification"
+                    } else {
+                        "Enable Smart App Trigger (instant, zero idle notif)"
+                    },
+                    granted = state.permissions.accessibilityGranted
+                ) {
+                    PermissionHelper.launchSafely(context, PermissionHelper.accessibilitySettingsIntent(context))
+                }
             }
             }
         }
@@ -573,6 +584,10 @@ fun SettingsScreen(
                 Spacer(Modifier.height(8.dp))
                 PermissionBadgeRow("Battery Unrestricted", state.permissions.batteryUnrestricted) {
                     PermissionHelper.launchSafely(context, PermissionHelper.batteryOptimizationIntent(context))
+                }
+                Spacer(Modifier.height(8.dp))
+                PermissionBadgeRow("Smart App Trigger (No Idle Notif)", state.permissions.accessibilityGranted) {
+                    PermissionHelper.launchSafely(context, PermissionHelper.accessibilitySettingsIntent(context))
                 }
                 }
             }

@@ -78,6 +78,7 @@ import com.example.ui.components.WeeklyHourlyHeatmapCard
 import com.example.ui.components.YearlyTrendLineChart
 import com.example.ui.components.bouncyClickable
 import com.example.ui.components.rememberAppIcon
+import com.example.ui.components.tactileRowClickable
 import com.example.ui.theme.RewindTheme
 import com.example.ui.theme.WrappedMagenta
 import com.example.ui.theme.WrappedPurple
@@ -419,11 +420,10 @@ fun AnalyticsScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .animateItem()
                         .clip(rowShape)
                         .background(c.surfaceGlass)
                         .border(1.dp, c.border, rowShape)
-                        .bouncyClickable(pressedScale = 0.965f) { onOpenAppDetail(entry.app.packageName) }
+                        .tactileRowClickable { onOpenAppDetail(entry.app.packageName) }
                         .padding(vertical = 11.dp, horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)

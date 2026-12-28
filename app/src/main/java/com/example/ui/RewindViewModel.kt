@@ -34,6 +34,8 @@ import com.example.domain.UsageAggregate
 import com.example.domain.UsageAggregator
 import com.example.domain.WrappedGenerator
 import com.example.domain.WrappedSlide
+import com.example.service.CapsuleAccessibilityService
+import com.example.service.CapsuleOverlayController
 import com.example.service.FloatingCapsuleService
 import com.example.util.DateUtil
 import com.example.util.PermissionHelper
@@ -44,9 +46,9 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -150,123 +152,150 @@ class RewindViewModel(
         DataSnapshot(prefs, apps, usage, summaries, hourlyByDate)
     }
 
+    private val baseAggregatesFlow = dataFlow
+        .map { data ->
+            val sortedKeys = data.summaries.map { it.dateKey }.distinct().sorted()
+            val appMap = data.apps.associateBy { it.packageName }
+            val unlocksMap = data.summaries.associate { it.dateKey to it.unlocks }
+            val usageByDate = data.usage.groupBy { it.dateKey }
+
+            val todayKeys = UsageAggregator.filterKeys(sortedKeys, DateRangePreset.TODAY)
+            val weekKeys = UsageAggregator.filterKeys(sortedKeys, DateRangePreset.WEEK)
+            val prevWeekKeys = if (sortedKeys.size > 7) sortedKeys.dropLast(7).takeLast(7) else emptyList()
+            val monthKeys = UsageAggregator.filterKeys(sortedKeys, DateRangePreset.MONTH)
+            val quarterKeys = UsageAggregator.filterKeys(sortedKeys, DateRangePreset.QUARTER)
+            val yearKeys = UsageAggregator.filterKeys(sortedKeys, DateRangePreset.YEAR)
+
+            val todayAgg = UsageAggregator.aggregatePreGrouped(data.apps, appMap, unlocksMap, usageByDate, todayKeys)
+            val yesterdayKey = DateUtil.dateKeyDaysAgo(1)
+            val yesterdayTotalMinutes = if (usageByDate.containsKey(yesterdayKey) || sortedKeys.contains(yesterdayKey)) {
+                usageByDate[yesterdayKey].orEmpty()
+                    .filter { appMap.containsKey(it.packageName) }
+                    .sumOf { it.minutes.coerceAtLeast(0) }
+            } else null
+            val weekAgg = UsageAggregator.aggregatePreGrouped(data.apps, appMap, unlocksMap, usageByDate, weekKeys)
+            val prevWeekAgg = if (prevWeekKeys.isNotEmpty()) {
+                UsageAggregator.aggregatePreGrouped(data.apps, appMap, unlocksMap, usageByDate, prevWeekKeys)
+            } else null
+            val monthAgg = UsageAggregator.aggregatePreGrouped(data.apps, appMap, unlocksMap, usageByDate, monthKeys)
+            val prevMonthKeys = if (sortedKeys.size > 30) sortedKeys.dropLast(30).takeLast(30) else emptyList()
+            val prevMonthAgg = if (prevMonthKeys.isNotEmpty()) {
+                UsageAggregator.aggregatePreGrouped(data.apps, appMap, unlocksMap, usageByDate, prevMonthKeys)
+            } else null
+            val quarterAgg = UsageAggregator.aggregatePreGrouped(data.apps, appMap, unlocksMap, usageByDate, quarterKeys)
+            val yearAgg = UsageAggregator.aggregatePreGrouped(data.apps, appMap, unlocksMap, usageByDate, yearKeys)
+            val allAgg = UsageAggregator.aggregatePreGrouped(data.apps, appMap, unlocksMap, usageByDate, sortedKeys)
+
+            val regret = UsageAggregator.buildRegretSummaryFromAggregates(
+                today = todayAgg,
+                week = weekAgg,
+                previousWeek = prevWeekAgg,
+                month = monthAgg,
+                year = yearAgg,
+                all = allAgg,
+                totalDaysTracked = sortedKeys.size
+            )
+            val trend = UsageAggregator.monthlyTrend(data.apps, data.usage, 12)
+
+            val currentYm = DateUtil.currentYearMonth()
+            val keysByMonth = sortedKeys.groupBy { dk -> dk.take(7) }
+            val endedMonthEntries = keysByMonth.entries
+                .filter { (ym, _) -> ym.length == 7 && ym < currentYm }
+                .sortedBy { it.key }
+            val monthlySummariesAsc = mutableListOf<MonthlyWrappedSummary>()
+            var prevEndedAgg: UsageAggregate? = null
+            endedMonthEntries.forEach { (ym, keys) ->
+                val mAgg = UsageAggregator.aggregatePreGrouped(data.apps, appMap, unlocksMap, usageByDate, keys)
+                monthlySummariesAsc.add(
+                    MonthlyWrappedSummary(
+                        yearMonth = ym,
+                        monthTitle = DateUtil.formatYearMonthTitle(ym),
+                        shortTitle = DateUtil.formatYearMonthName(ym),
+                        stats = mAgg,
+                        previousStats = prevEndedAgg
+                    )
+                )
+                prevEndedAgg = mAgg
+            }
+            val isMonthUnlocked = sortedKeys.size >= 30
+            val effectiveSummaries = when {
+                !isMonthUnlocked -> emptyList()
+                monthlySummariesAsc.isNotEmpty() -> monthlySummariesAsc
+                else -> listOf(
+                    MonthlyWrappedSummary(
+                        yearMonth = currentYm,
+                        monthTitle = DateUtil.formatYearMonthTitle(currentYm),
+                        shortTitle = DateUtil.formatYearMonthName(currentYm),
+                        stats = monthAgg,
+                        previousStats = prevMonthAgg
+                    )
+                )
+            }
+            val latestEndedMonth = effectiveSummaries.lastOrNull()
+            val previousEndedMonths = if (effectiveSummaries.size > 1) {
+                effectiveSummaries.dropLast(1).asReversed()
+            } else emptyList()
+            val annualUnlocked = endedMonthEntries.size >= 12 || sortedKeys.size >= 365
+
+            BaseAggregates(
+                data = data,
+                sortedKeys = sortedKeys,
+                appMap = appMap,
+                unlocksMap = unlocksMap,
+                usageByDate = usageByDate,
+                todayAgg = todayAgg,
+                yesterdayTotalMinutes = yesterdayTotalMinutes,
+                weekAgg = weekAgg,
+                monthAgg = monthAgg,
+                prevMonthAgg = prevMonthAgg,
+                quarterAgg = quarterAgg,
+                yearAgg = yearAgg,
+                allAgg = allAgg,
+                regret = regret,
+                trend = trend,
+                latestEndedMonth = latestEndedMonth,
+                previousEndedMonths = previousEndedMonths,
+                annualUnlocked = annualUnlocked
+            )
+        }
+        .flowOn(Dispatchers.Default)
+
     private val aggregatedDataFlow = combine(
-        dataFlow,
+        baseAggregatesFlow,
         analyticsPreset,
         customRange
-    ) { data, preset, custom ->
-        val sortedKeys = data.summaries.map { it.dateKey }.distinct().sorted()
-        val appMap = data.apps.associateBy { it.packageName }
-        val unlocksMap = data.summaries.associate { it.dateKey to it.unlocks }
-        val usageByDate = data.usage.groupBy { it.dateKey }
-
-        val todayKeys = UsageAggregator.filterKeys(sortedKeys, DateRangePreset.TODAY)
-        val weekKeys = UsageAggregator.filterKeys(sortedKeys, DateRangePreset.WEEK)
-        val prevWeekKeys = if (sortedKeys.size > 7) sortedKeys.dropLast(7).takeLast(7) else emptyList()
-        val monthKeys = UsageAggregator.filterKeys(sortedKeys, DateRangePreset.MONTH)
-        val quarterKeys = UsageAggregator.filterKeys(sortedKeys, DateRangePreset.QUARTER)
-        val yearKeys = UsageAggregator.filterKeys(sortedKeys, DateRangePreset.YEAR)
-        val analyticsKeys = UsageAggregator.filterKeys(sortedKeys, preset, custom.first, custom.second)
-
-        val todayAgg = UsageAggregator.aggregatePreGrouped(data.apps, appMap, unlocksMap, usageByDate, todayKeys)
-        val yesterdayKey = DateUtil.dateKeyDaysAgo(1)
-        val yesterdayTotalMinutes = if (usageByDate.containsKey(yesterdayKey) || sortedKeys.contains(yesterdayKey)) {
-            usageByDate[yesterdayKey].orEmpty()
-                .filter { appMap.containsKey(it.packageName) }
-                .sumOf { it.minutes.coerceAtLeast(0) }
-        } else null
-        val weekAgg = UsageAggregator.aggregatePreGrouped(data.apps, appMap, unlocksMap, usageByDate, weekKeys)
-        val prevWeekAgg = if (prevWeekKeys.isNotEmpty()) {
-            UsageAggregator.aggregatePreGrouped(data.apps, appMap, unlocksMap, usageByDate, prevWeekKeys)
-        } else null
-        val analyticsAgg = when {
-            preset == DateRangePreset.TODAY -> todayAgg
-            preset == DateRangePreset.WEEK || analyticsKeys == weekKeys -> weekAgg
-            else -> UsageAggregator.aggregatePreGrouped(data.apps, appMap, unlocksMap, usageByDate, analyticsKeys)
+    ) { base, preset, custom ->
+        val analyticsAgg = when (preset) {
+            DateRangePreset.TODAY -> base.todayAgg
+            DateRangePreset.WEEK -> base.weekAgg
+            DateRangePreset.MONTH -> base.monthAgg
+            DateRangePreset.QUARTER -> base.quarterAgg
+            DateRangePreset.YEAR -> base.yearAgg
+            DateRangePreset.ALL -> base.allAgg
+            DateRangePreset.CUSTOM -> {
+                val keys = UsageAggregator.filterKeys(base.sortedKeys, preset, custom.first, custom.second)
+                UsageAggregator.aggregatePreGrouped(base.data.apps, base.appMap, base.unlocksMap, base.usageByDate, keys)
+            }
         }
-        val monthAgg = if (preset == DateRangePreset.MONTH) analyticsAgg
-        else UsageAggregator.aggregatePreGrouped(data.apps, appMap, unlocksMap, usageByDate, monthKeys)
-        val prevMonthKeys = if (sortedKeys.size > 30) sortedKeys.dropLast(30).takeLast(30) else emptyList()
-        val prevMonthAgg = if (prevMonthKeys.isNotEmpty()) {
-            UsageAggregator.aggregatePreGrouped(data.apps, appMap, unlocksMap, usageByDate, prevMonthKeys)
-        } else null
-        val quarterAgg = if (preset == DateRangePreset.QUARTER) analyticsAgg
-        else UsageAggregator.aggregatePreGrouped(data.apps, appMap, unlocksMap, usageByDate, quarterKeys)
-        val yearAgg = if (preset == DateRangePreset.YEAR) analyticsAgg
-        else UsageAggregator.aggregatePreGrouped(data.apps, appMap, unlocksMap, usageByDate, yearKeys)
-        val allAgg = if (preset == DateRangePreset.ALL) analyticsAgg
-        else UsageAggregator.aggregatePreGrouped(data.apps, appMap, unlocksMap, usageByDate, sortedKeys)
-
-        val regret = UsageAggregator.buildRegretSummaryFromAggregates(
-            today = todayAgg,
-            week = weekAgg,
-            previousWeek = prevWeekAgg,
-            month = monthAgg,
-            year = yearAgg,
-            all = allAgg,
-            totalDaysTracked = sortedKeys.size
-        )
-        val trend = UsageAggregator.monthlyTrend(data.apps, data.usage, 12)
-
-        val currentYm = DateUtil.currentYearMonth()
-        val keysByMonth = sortedKeys.groupBy { dk -> dk.take(7) }
-        val endedMonthEntries = keysByMonth.entries
-            .filter { (ym, _) -> ym.length == 7 && ym < currentYm }
-            .sortedBy { it.key }
-        val monthlySummariesAsc = mutableListOf<MonthlyWrappedSummary>()
-        var prevEndedAgg: UsageAggregate? = null
-        endedMonthEntries.forEach { (ym, keys) ->
-            val mAgg = UsageAggregator.aggregatePreGrouped(data.apps, appMap, unlocksMap, usageByDate, keys)
-            monthlySummariesAsc.add(
-                MonthlyWrappedSummary(
-                    yearMonth = ym,
-                    monthTitle = DateUtil.formatYearMonthTitle(ym),
-                    shortTitle = DateUtil.formatYearMonthName(ym),
-                    stats = mAgg,
-                    previousStats = prevEndedAgg
-                )
-            )
-            prevEndedAgg = mAgg
-        }
-        val isMonthUnlocked = sortedKeys.size >= 30
-        val effectiveSummaries = when {
-            !isMonthUnlocked -> emptyList()
-            monthlySummariesAsc.isNotEmpty() -> monthlySummariesAsc
-            else -> listOf(
-                MonthlyWrappedSummary(
-                    yearMonth = currentYm,
-                    monthTitle = DateUtil.formatYearMonthTitle(currentYm),
-                    shortTitle = DateUtil.formatYearMonthName(currentYm),
-                    stats = monthAgg,
-                    previousStats = prevMonthAgg
-                )
-            )
-        }
-        val latestEndedMonth = effectiveSummaries.lastOrNull()
-        val previousEndedMonths = if (effectiveSummaries.size > 1) {
-            effectiveSummaries.dropLast(1).asReversed()
-        } else emptyList()
-        val annualUnlocked = endedMonthEntries.size >= 12 || sortedKeys.size >= 365
-
         AggregatedSnapshot(
-            data = data,
+            data = base.data,
             preset = preset,
             customStart = custom.first,
             customEnd = custom.second,
-            sortedKeys = sortedKeys,
-            todayAgg = todayAgg,
-            yesterdayTotalMinutes = yesterdayTotalMinutes,
+            sortedKeys = base.sortedKeys,
+            todayAgg = base.todayAgg,
+            yesterdayTotalMinutes = base.yesterdayTotalMinutes,
             analyticsAgg = analyticsAgg,
-            quarterAgg = quarterAgg,
-            yearAgg = yearAgg,
-            allAgg = allAgg,
-            monthAgg = monthAgg,
-            prevMonthAgg = prevMonthAgg,
-            regret = regret,
-            trend = trend,
-            latestEndedMonth = latestEndedMonth,
-            previousEndedMonths = previousEndedMonths,
-            annualUnlocked = annualUnlocked
+            quarterAgg = base.quarterAgg,
+            yearAgg = base.yearAgg,
+            allAgg = base.allAgg,
+            monthAgg = base.monthAgg,
+            prevMonthAgg = base.prevMonthAgg,
+            regret = base.regret,
+            trend = base.trend,
+            latestEndedMonth = base.latestEndedMonth,
+            previousEndedMonths = base.previousEndedMonths,
+            annualUnlocked = base.annualUnlocked
         )
     }.flowOn(Dispatchers.Default)
 
@@ -417,7 +446,8 @@ class RewindViewModel(
         permissionsState.value = snap
         ensureCapsuleServiceRunning(
             capsuleEnabled = uiState.value.preferences.capsuleEnabled,
-            overlayGranted = snap.overlayGranted
+            overlayGranted = snap.overlayGranted,
+            hasPinnedApps = uiState.value.apps.any { it.isPinnedToCapsule }
         )
         if (snap.usageAccessGranted) {
             val now = SystemClock.elapsedRealtime()
@@ -500,12 +530,23 @@ class RewindViewModel(
         viewModelScope.launch {
             repository.updateAppPinned(packageName, pinned)
             if (pinned) {
-                if (PermissionHelper.hasOverlayPermission(ctx)) {
+                if (PermissionHelper.hasOverlayPermission(ctx) || PermissionHelper.hasAccessibilityServiceEnabled(ctx)) {
                     if (!uiState.value.preferences.capsuleEnabled) {
                         repository.setCapsuleEnabled(true)
                     }
-                    ensureCapsuleServiceRunning(capsuleEnabled = true, overlayGranted = true)
+                    ensureCapsuleServiceRunning(
+                        capsuleEnabled = true,
+                        overlayGranted = PermissionHelper.hasOverlayPermission(ctx),
+                        hasPinnedApps = true
+                    )
                 }
+            } else {
+                val remainingPinned = uiState.value.apps.any { it.isPinnedToCapsule && it.packageName != packageName }
+                ensureCapsuleServiceRunning(
+                    capsuleEnabled = uiState.value.preferences.capsuleEnabled,
+                    overlayGranted = uiState.value.permissions.overlayGranted,
+                    hasPinnedApps = remainingPinned
+                )
             }
             _toastEvent.emit(if (pinned) "Pinned to Floating Capsule" else "Removed from Floating Capsule")
         }
@@ -513,10 +554,18 @@ class RewindViewModel(
 
     fun ensureCapsuleServiceRunning(
         capsuleEnabled: Boolean = uiState.value.preferences.capsuleEnabled,
-        overlayGranted: Boolean = uiState.value.permissions.overlayGranted
+        overlayGranted: Boolean = uiState.value.permissions.overlayGranted,
+        hasPinnedApps: Boolean = uiState.value.apps.any { it.isPinnedToCapsule }
     ) {
         val ctx = getApplication<Application>()
-        if (capsuleEnabled && overlayGranted && PermissionHelper.hasOverlayPermission(ctx)) {
+        if (!capsuleEnabled || !hasPinnedApps || CapsuleAccessibilityService.isConnected || PermissionHelper.hasAccessibilityServiceEnabled(ctx)) {
+            FloatingCapsuleService.stop(ctx)
+            if (!capsuleEnabled || !hasPinnedApps) {
+                CapsuleOverlayController.cancelNotification(ctx)
+            }
+            return
+        }
+        if (overlayGranted && PermissionHelper.hasOverlayPermission(ctx)) {
             FloatingCapsuleService.start(ctx)
         }
     }
@@ -549,14 +598,25 @@ class RewindViewModel(
 
     fun setCapsuleEnabled(enabled: Boolean) {
         val ctx = getApplication<Application>()
-        if (enabled && !PermissionHelper.hasOverlayPermission(ctx)) {
+        val hasTrigger = PermissionHelper.hasOverlayPermission(ctx) || PermissionHelper.hasAccessibilityServiceEnabled(ctx)
+        if (enabled && !hasTrigger) {
             PermissionHelper.launchSafely(ctx, PermissionHelper.overlaySettingsIntent(ctx))
             viewModelScope.launch { _toastEvent.emit("Grant Display Over Other Apps to launch the capsule") }
             return
         }
         viewModelScope.launch {
             repository.setCapsuleEnabled(enabled)
-            if (enabled) FloatingCapsuleService.start(ctx) else FloatingCapsuleService.stop(ctx)
+            val hasPinned = uiState.value.apps.any { it.isPinnedToCapsule }
+            if (enabled) {
+                ensureCapsuleServiceRunning(
+                    capsuleEnabled = true,
+                    overlayGranted = PermissionHelper.hasOverlayPermission(ctx),
+                    hasPinnedApps = hasPinned
+                )
+            } else {
+                FloatingCapsuleService.stop(ctx)
+                CapsuleOverlayController.cancelNotification(ctx)
+            }
         }
     }
 
@@ -696,6 +756,27 @@ class RewindViewModel(
         val usage: List<DailyAppUsage>,
         val summaries: List<DailySummary>,
         val hourlyByDate: Map<String, List<HourlyBucket>>
+    )
+
+    private data class BaseAggregates(
+        val data: DataSnapshot,
+        val sortedKeys: List<String>,
+        val appMap: Map<String, AppMeta>,
+        val unlocksMap: Map<String, Int>,
+        val usageByDate: Map<String, List<DailyAppUsage>>,
+        val todayAgg: UsageAggregate,
+        val yesterdayTotalMinutes: Int?,
+        val weekAgg: UsageAggregate,
+        val monthAgg: UsageAggregate,
+        val prevMonthAgg: UsageAggregate?,
+        val quarterAgg: UsageAggregate,
+        val yearAgg: UsageAggregate,
+        val allAgg: UsageAggregate,
+        val regret: RegretSummary,
+        val trend: List<MonthlyTrendPoint>,
+        val latestEndedMonth: MonthlyWrappedSummary?,
+        val previousEndedMonths: List<MonthlyWrappedSummary>,
+        val annualUnlocked: Boolean
     )
 
     private data class AggregatedSnapshot(

@@ -93,10 +93,17 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            LaunchedEffect(state.preferences.capsuleEnabled, state.permissions.overlayGranted) {
+            val hasPinnedApps = remember(state.apps) { state.apps.any { it.isPinnedToCapsule } }
+            LaunchedEffect(
+                state.preferences.capsuleEnabled,
+                state.permissions.overlayGranted,
+                state.permissions.accessibilityGranted,
+                hasPinnedApps
+            ) {
                 viewModel.ensureCapsuleServiceRunning(
                     capsuleEnabled = state.preferences.capsuleEnabled,
-                    overlayGranted = state.permissions.overlayGranted
+                    overlayGranted = state.permissions.overlayGranted,
+                    hasPinnedApps = hasPinnedApps
                 )
             }
 
@@ -133,15 +140,21 @@ class MainActivity : ComponentActivity() {
                         val settingsListState = rememberLazyListState()
                         val topContentPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 68.dp
 
+                        val overlayActive = state.wrappedState.isHubOpen || state.wrappedState.isOpen
+
                         Box(modifier = Modifier.fillMaxSize()) {
                             RewindMeshBackground(
                                 modifier = Modifier
                                     .onGloballyPositioned { backdropOrigin.offset = it.positionInRoot() }
                                     .drawWithContent {
-                                        backdropLayer.record {
-                                            this@drawWithContent.drawContent()
+                                        if (!overlayActive) {
+                                            backdropLayer.record {
+                                                this@drawWithContent.drawContent()
+                                            }
+                                            drawLayer(backdropLayer)
+                                        } else {
+                                            drawContent()
                                         }
-                                        drawLayer(backdropLayer)
                                     }
                             ) {
                                 AnimatedContent(
@@ -154,13 +167,12 @@ class MainActivity : ComponentActivity() {
                                     transitionSpec = {
                                         val forward = NavTab.entries.indexOf(targetState) >= NavTab.entries.indexOf(initialState)
                                         val slideIn = slideInHorizontally(
-                                            animationSpec = tween(220, easing = FastOutSlowInEasing)
-                                        ) { fullWidth -> if (forward) fullWidth / 8 else -fullWidth / 8 }
+                                            animationSpec = tween(165, easing = FastOutSlowInEasing)
+                                        ) { fullWidth -> if (forward) fullWidth / 10 else -fullWidth / 10 }
                                         val slideOut = slideOutHorizontally(
-                                            animationSpec = tween(150, easing = FastOutSlowInEasing)
-                                        ) { fullWidth -> if (forward) -fullWidth / 10 else fullWidth / 10 }
-                                        (slideIn + fadeIn(tween(190)) + scaleIn(initialScale = 0.975f, animationSpec = tween(220))) togetherWith
-                                            (slideOut + fadeOut(tween(130)))
+                                            animationSpec = tween(105, easing = FastOutSlowInEasing)
+                                        ) { fullWidth -> if (forward) -fullWidth / 12 else fullWidth / 12 }
+                                        (slideIn + fadeIn(tween(150))) togetherWith (slideOut + fadeOut(tween(100)))
                                     },
                                     label = "tabDirectionalTransition"
                                 ) { tab ->
@@ -233,6 +245,7 @@ class MainActivity : ComponentActivity() {
                                 onSyncClick = viewModel::triggerSync,
                                 backdropLayer = backdropLayer,
                                 backdropOrigin = backdropOrigin,
+                                blurEnabled = !overlayActive,
                                 modifier = Modifier.align(Alignment.TopCenter)
                             )
 
@@ -240,6 +253,7 @@ class MainActivity : ComponentActivity() {
                             FrostedBottomBlurOverlay(
                                 backdropLayer = backdropLayer,
                                 backdropOrigin = backdropOrigin,
+                                blurEnabled = !overlayActive,
                                 modifier = Modifier.align(Alignment.BottomCenter)
                             )
 
@@ -249,6 +263,7 @@ class MainActivity : ComponentActivity() {
                                 onSelectTab = viewModel::selectTab,
                                 backdropLayer = backdropLayer,
                                 backdropOrigin = backdropOrigin,
+                                blurEnabled = !overlayActive,
                                 modifier = Modifier.align(Alignment.BottomCenter)
                             )
 

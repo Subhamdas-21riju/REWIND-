@@ -124,29 +124,29 @@ class LayerOriginHolder {
     var offset: Offset = Offset.Zero
 }
 
-/** Tactile spring press + instant quick-tap rebound + haptics using deferred GPU graphicsLayer reads (zero recompositions). */
+/** Tactile spring press + haptics using deferred GPU graphicsLayer reads (zero recompositions). */
 fun Modifier.bouncyClickable(
     enabled: Boolean = true,
-    pressedScale: Float = 0.955f,
+    pressedScale: Float = 0.96f,
     withHaptics: Boolean = true,
     onClick: () -> Unit
 ): Modifier = composed {
     val reduced = LocalReducedMotion.current
     val haptics = LocalHapticFeedback.current
-    val scope = rememberCoroutineScope()
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scaleState = animateFloatAsState(
         targetValue = if (pressed && enabled && !reduced) pressedScale else 1f,
-        animationSpec = spring(dampingRatio = 0.56f, stiffness = 520f),
+        animationSpec = spring(dampingRatio = 0.65f, stiffness = 560f),
         label = "bouncyScale"
     )
-    val tapPulse = remember { Animatable(1f) }
     this
         .graphicsLayer {
-            val s = scaleState.value * tapPulse.value
-            scaleX = s
-            scaleY = s
+            val s = scaleState.value
+            if (s != 1f) {
+                scaleX = s
+                scaleY = s
+            }
         }
         .clickable(
             enabled = enabled,
@@ -154,15 +154,25 @@ fun Modifier.bouncyClickable(
             indication = androidx.compose.material3.ripple(),
             onClick = {
                 if (withHaptics) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                if (!reduced) {
-                    scope.launch {
-                        tapPulse.snapTo(pressedScale)
-                        tapPulse.animateTo(1f, spring(dampingRatio = 0.52f, stiffness = 560f))
-                    }
-                }
                 onClick()
             }
         )
+}
+
+/** Ultra-lightweight ripple + optional haptic click modifier for scrolling LazyColumn rows (zero animation allocations). */
+fun Modifier.tactileRowClickable(
+    enabled: Boolean = true,
+    withHaptics: Boolean = true,
+    onClick: () -> Unit
+): Modifier = composed {
+    val haptics = LocalHapticFeedback.current
+    this.clickable(
+        enabled = enabled,
+        onClick = {
+            if (withHaptics) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onClick()
+        }
+    )
 }
 
 /** Gliding spring-animated segmented control pill using zero SubcomposeLayout/IntrinsicSize for crash-free 120fps motion. */
@@ -368,7 +378,7 @@ fun OneUiCard(
     }
 }
 
-/** Lightweight GPU entrance micro-animation for top cards on tab enter; never re-triggers or jitters on scroll. */
+/** Lightweight GPU entrance micro-animation for top cards on initial reveal; drops graphicsLayer once settled for zero scroll overhead. */
 @Composable
 fun StaggeredEntrance(
     index: Int,
@@ -376,27 +386,25 @@ fun StaggeredEntrance(
     content: @Composable () -> Unit
 ) {
     val reduced = LocalReducedMotion.current
-    if (index > 4 || reduced) {
+    var hasPlayed by rememberSaveable(index) { mutableStateOf(false) }
+    if (index > 4 || reduced || hasPlayed) {
         Box(modifier = modifier) { content() }
         return
     }
-    var hasPlayed by remember(index) { mutableStateOf(false) }
-    val progress = remember { Animatable(if (hasPlayed) 1f else 0f) }
+    val progress = remember { Animatable(0f) }
     LaunchedEffect(index) {
-        if (!hasPlayed) {
-            progress.animateTo(
-                targetValue = 1f,
-                animationSpec = tween(durationMillis = 220, delayMillis = index * 28, easing = FastOutSlowInEasing)
-            )
-            hasPlayed = true
-        }
+        progress.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = 190, delayMillis = index * 24, easing = FastOutSlowInEasing)
+        )
+        hasPlayed = true
     }
     Box(
         modifier = modifier.graphicsLayer {
             val p = progress.value
-            alpha = 0.35f + (0.65f * p)
-            translationY = (1f - p) * 18.dp.toPx()
-            val s = 0.985f + (0.015f * p)
+            alpha = 0.45f + (0.55f * p)
+            translationY = (1f - p) * 14.dp.toPx()
+            val s = 0.988f + (0.012f * p)
             scaleX = s
             scaleY = s
         }
@@ -522,12 +530,13 @@ fun FrostedTopHeaderOverlay(
     onSyncClick: () -> Unit,
     backdropLayer: GraphicsLayer? = null,
     backdropOrigin: LayerOriginHolder? = null,
+    blurEnabled: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val c = RewindTheme.colors
     val bg = MaterialTheme.colorScheme.background
     val headerOrigin = remember { LayerOriginHolder() }
-    val canHardwareBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && backdropLayer != null && backdropOrigin != null
+    val canHardwareBlur = blurEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && backdropLayer != null && backdropOrigin != null
     val blurPx = with(LocalDensity.current) { 12.dp.toPx() }
     val glassBlurEffect = remember(blurPx, canHardwareBlur) {
         if (canHardwareBlur) BlurEffect(blurPx, blurPx, TileMode.Clamp) else null
@@ -610,12 +619,13 @@ fun FrostedTopHeaderOverlay(
 fun FrostedBottomBlurOverlay(
     backdropLayer: GraphicsLayer? = null,
     backdropOrigin: LayerOriginHolder? = null,
+    blurEnabled: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val c = RewindTheme.colors
     val bg = MaterialTheme.colorScheme.background
     val overlayOrigin = remember { LayerOriginHolder() }
-    val canHardwareBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && backdropLayer != null && backdropOrigin != null
+    val canHardwareBlur = blurEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && backdropLayer != null && backdropOrigin != null
     val blurPx = with(LocalDensity.current) { 12.dp.toPx() }
     val glassBlurEffect = remember(blurPx, canHardwareBlur) {
         if (canHardwareBlur) BlurEffect(blurPx, blurPx, TileMode.Clamp) else null
@@ -692,6 +702,7 @@ fun FloatingGlassNavCapsule(
     onSelectTab: (NavTab) -> Unit,
     backdropLayer: GraphicsLayer? = null,
     backdropOrigin: LayerOriginHolder? = null,
+    blurEnabled: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val c = RewindTheme.colors
@@ -699,7 +710,7 @@ fun FloatingGlassNavCapsule(
     val activeIdx = tabs.indexOf(activeTab).coerceAtLeast(0)
     val haptics = LocalHapticFeedback.current
     val capsuleOrigin = remember { LayerOriginHolder() }
-    val canHardwareBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && backdropLayer != null && backdropOrigin != null
+    val canHardwareBlur = blurEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && backdropLayer != null && backdropOrigin != null
     val blurPx = with(LocalDensity.current) { 6.dp.toPx() }
     val glassBlurEffect = remember(blurPx, canHardwareBlur) {
         if (canHardwareBlur) BlurEffect(blurPx, blurPx, TileMode.Clamp) else null
@@ -955,8 +966,9 @@ fun AppBadgeIcon(
     val shape = RoundedCornerShape(size * 0.31f)
     val c = RewindTheme.colors
     if (iconBitmap != null) {
+        val imageBitmap = remember(iconBitmap) { iconBitmap.asImageBitmap() }
         Image(
-            bitmap = iconBitmap.asImageBitmap(),
+            bitmap = imageBitmap,
             contentDescription = "${app.appName} icon",
             contentScale = ContentScale.Crop,
             modifier = modifier

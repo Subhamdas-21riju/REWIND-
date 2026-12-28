@@ -39,18 +39,14 @@ jobs:
 
       - name: Prepare debug keystore
         run: |
-          if [ -f debug.keystore.base64 ]; then
-            tr -d '\r\n ' < debug.keystore.base64 | base64 -d > debug.keystore
-            keytool -list -keystore debug.keystore -storepass android -alias androiddebugkey > /dev/null
-          else
-            keytool -genkeypair -v \
-              -keystore debug.keystore \
-              -storepass android \
-              -alias androiddebugkey \
-              -keypass android \
-              -keyalg RSA -keysize 2048 -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
+          if [ ! -f debug.keystore.base64 ]; then
+            echo "ERROR: debug.keystore.base64 is missing. Refusing to generate a mismatched signing key."
+            exit 1
           fi
+          tr -d '\r\n ' < debug.keystore.base64 | base64 -d > debug.keystore
+          CERT_INFO=$(keytool -list -keystore debug.keystore -storepass android -alias androiddebugkey)
+          echo "$CERT_INFO"
+          echo "$CERT_INFO" | grep -qi "D4:11:80:4A:DD:75:27:A4:F4:06:DD:56:F1:88:8B:6F:2C:10:DC:C0:73:65:5B:84:8F:2A:E0:FB:EB:4A:EC:49"
 
       - name: Build Debug APK
         run: |
@@ -66,7 +62,7 @@ jobs:
           if [ "${{ github.ref_type }}" = "tag" ]; then
             RELEASE_TAG="${{ github.ref_name }}"
           else
-            RELEASE_TAG="v1.1.${{ github.run_number }}"
+            RELEASE_TAG="v1.2.${{ github.run_number }}"
           fi
           echo "RELEASE_TAG=$RELEASE_TAG" >> "$GITHUB_ENV"
 
@@ -80,13 +76,13 @@ jobs:
           ## Features
           - **Live Usage Tracking & Focus Balance:** Real-time daily stats via Android `UsageStatsManager` (with split-screen and pop-up multi-window support), unlock count, Focus Balance score, and customizable accountability Roast Alerts.
           - **24-Hour & Week-Paged Analytics:** Interactive 24-hour activity timeline, 7-day Sunday–Saturday bar comparison synced with an hourly heatmap, 12-month trend chart, and custom date ranges.
-          - **Pop Timer Pill (Floating Capsule):** Live floating timer for pinned apps with limit alerts, corner/opacity/scale controls, and smart Auto Hide during captures, screen recordings, and fullscreen video playback.
+          - **Pop Timer Pill (Floating Capsule):** Live floating timer for pinned apps with limit alerts, corner/opacity/scale controls, smart Auto Hide during captures/fullscreen playback, and notification shown only while an enabled app is open.
           - **2×1 Frosted Glass Home-Screen Widgets:** Three dark frosted pill widgets (*Today Wasted Time*, *This Year Wasted Time*, and *Year Productive Time*) with live percentage share rings.
           - **REWIND Wrapped Hub & Story Slides:** Full-screen Wrapped hub with unlock countdown, expandable monthly archives, a 4×2 hero tile for the latest completed month, shareable summary cards, and an Annual Wrapped unlocked after a full year.
-          - **Themes & Local Backup:** Light, Dark, AMOLED, and System themes plus on-device JSON/CSV export and restore.
+          - **Themes & Local Backup:** Light, Dark, AMOLED, and System themes plus full on-device JSON (including Hourly Rhythm) and CSV export/restore.
 
           ---
-          *Built by Subham Das · Download the APK file from the Assets section below to install or update.*
+          *Built by Subham Das · Download the APK below to update in place. (If you previously installed a build signed before consistent signing was unified, export a JSON backup first, uninstall that old build once, install this APK, and import your JSON — all subsequent AI Studio & GitHub Release APKs update directly in place.)*
           EOF
 
       - name: Publish GitHub Release

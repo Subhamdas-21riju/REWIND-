@@ -73,6 +73,7 @@ import com.example.ui.components.ScreenTimeDonutChart
 import com.example.ui.components.StaggeredEntrance
 import com.example.ui.components.bouncyClickable
 import com.example.ui.components.rememberAppIcon
+import com.example.ui.components.tactileRowClickable
 import com.example.ui.theme.RewindTheme
 import com.example.util.DateUtil
 import com.example.util.PermissionHelper
@@ -426,7 +427,7 @@ fun HomeScreen(
                 }
                 Spacer(Modifier.height(6.dp))
 
-                val topEntries = today.appEntries.filter { it.minutes > 0 }.take(5)
+                val topEntries = remember(today.appEntries) { today.appEntries.filter { it.minutes > 0 }.take(5) }
                 if (topEntries.isEmpty()) {
                     Text(
                         text = "No app activity recorded for today yet.",
@@ -441,7 +442,7 @@ fun HomeScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(14.dp))
-                                .bouncyClickable(pressedScale = 0.978f) { onOpenAppDetail(entry.app.packageName) }
+                                .tactileRowClickable { onOpenAppDetail(entry.app.packageName) }
                                 .padding(vertical = 10.dp, horizontal = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)

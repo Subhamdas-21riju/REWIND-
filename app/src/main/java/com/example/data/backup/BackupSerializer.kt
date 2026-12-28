@@ -3,6 +3,7 @@ package com.example.data.backup
 import com.example.data.local.AppMetaEntity
 import com.example.data.local.DailySummaryEntity
 import com.example.data.local.DailyUsageEntity
+import com.example.data.local.HourlyUsageEntity
 import com.example.data.model.AppCategory
 import com.example.data.model.CapsuleCorner
 import com.example.data.model.PillTimerMode
@@ -16,6 +17,7 @@ data class ImportedBackup(
     val apps: List<AppMetaEntity>,
     val dailyUsage: List<DailyUsageEntity>,
     val dailySummaries: List<DailySummaryEntity>,
+    val hourlyUsage: List<HourlyUsageEntity> = emptyList(),
     val preferences: UserPreferences?,
     val summaryMessage: String
 )
@@ -26,11 +28,12 @@ object BackupSerializer {
         apps: List<AppMetaEntity>,
         dailyUsage: List<DailyUsageEntity>,
         dailySummaries: List<DailySummaryEntity>,
-        prefs: UserPreferences
+        prefs: UserPreferences,
+        hourlyUsage: List<HourlyUsageEntity> = emptyList()
     ): String {
         val root = JSONObject()
         root.put("app", "REWIND")
-        root.put("schemaVersion", 1)
+        root.put("schemaVersion", 2)
         root.put("exportedAt", System.currentTimeMillis())
 
         val prefsObj = JSONObject().apply {
@@ -87,6 +90,19 @@ object BackupSerializer {
         }
         root.put("dailyUsage", usageArr)
 
+        val hourlyArr = JSONArray()
+        hourlyUsage.forEach { h ->
+            hourlyArr.put(JSONObject().apply {
+                put("dateKey", h.dateKey)
+                put("hour", h.hour)
+                put("source", h.source)
+                put("activeMinutes", h.activeMinutes)
+                put("dominantPackage", h.dominantPackage)
+                put("updatedAt", h.updatedAt)
+            })
+        }
+        root.put("hourlyUsage", hourlyArr)
+
         return root.toString(2)
     }
 
@@ -137,7 +153,7 @@ object BackupSerializer {
             val o = usageArr.getJSONObject(i)
             val dateKey = o.getString("dateKey")
             val pkg = o.getString("packageName")
-            val src = o.optString("source", "DEMO")
+            val src = o.optString("source", "LIVE")
             val entity = DailyUsageEntity(
                 dateKey = dateKey,
                 packageName = pkg,
@@ -154,6 +170,8 @@ object BackupSerializer {
             }
         }
 
+        val inferredSource = usageMap.values.firstOrNull()?.source ?: "LIVE"
+
         val summaryArr = root.optJSONArray("dailySummaries") ?: JSONArray()
         val summaries = buildList {
             for (i in 0 until summaryArr.length()) {
@@ -161,11 +179,34 @@ object BackupSerializer {
                 add(
                     DailySummaryEntity(
                         dateKey = o.getString("dateKey"),
-                        source = o.optString("source", "DEMO"),
+                        source = o.optString("source", inferredSource),
                         unlocks = o.optInt("unlocks", 0).coerceAtLeast(0),
                         updatedAt = o.optLong("updatedAt", now)
                     )
                 )
+            }
+        }
+
+        val hourlyArr = root.optJSONArray("hourlyUsage") ?: JSONArray()
+        val hourlyMap = linkedMapOf<String, HourlyUsageEntity>()
+        for (i in 0 until hourlyArr.length()) {
+            val o = hourlyArr.getJSONObject(i)
+            val dateKey = o.getString("dateKey")
+            val hour = o.optInt("hour", -1)
+            if (hour !in 0..23) continue
+            val src = o.optString("source", inferredSource)
+            val entity = HourlyUsageEntity(
+                dateKey = dateKey,
+                hour = hour,
+                source = src,
+                activeMinutes = o.optInt("activeMinutes", 0).coerceIn(0, 60),
+                dominantPackage = o.optString("dominantPackage", ""),
+                updatedAt = o.optLong("updatedAt", now)
+            )
+            val key = "${dateKey}_${hour}_${src}"
+            val existing = hourlyMap[key]
+            if (existing == null || entity.updatedAt >= existing.updatedAt) {
+                hourlyMap[key] = entity
             }
         }
 
@@ -188,12 +229,14 @@ object BackupSerializer {
             )
         }
 
+        val hourlyList = hourlyMap.values.toList()
         ImportedBackup(
             apps = apps,
             dailyUsage = usageMap.values.toList(),
             dailySummaries = summaries,
+            hourlyUsage = hourlyList,
             preferences = prefs,
-            summaryMessage = "Imported ${apps.size} apps & ${usageMap.size} daily records."
+            summaryMessage = "Imported ${apps.size} apps, ${usageMap.size} daily & ${hourlyList.size} hourly records."
         )
     }
 

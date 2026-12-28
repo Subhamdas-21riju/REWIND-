@@ -67,6 +67,7 @@ import com.example.ui.components.OneUiFilterChip
 import com.example.ui.components.StaggeredEntrance
 import com.example.ui.components.bouncyClickable
 import com.example.ui.components.rememberAppIcon
+import com.example.ui.components.tactileRowClickable
 import com.example.ui.theme.RewindTheme
 import kotlin.math.roundToInt
 
@@ -280,7 +281,7 @@ fun AppsScreen(
             ) { idx, entry ->
                 val bmp = rememberAppIcon(entry.app.packageName, loadIcon, getCachedIcon)
 
-                Column(modifier = Modifier.fillMaxWidth().animateItem()) {
+                Column(modifier = Modifier.fillMaxWidth()) {
                     if (filterMode == AppsFilterMode.CAPSULE) {
                         Column(
                             modifier = Modifier
@@ -329,7 +330,7 @@ fun AppsScreen(
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(14.dp))
                                 .testTag("app_row_${entry.app.appName.lowercase().replace(" ", "_")}")
-                                .bouncyClickable(pressedScale = 0.980f) { onOpenAppDetail(entry.app.packageName) }
+                                .tactileRowClickable { onOpenAppDetail(entry.app.packageName) }
                                 .padding(horizontal = 4.dp, vertical = 11.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)

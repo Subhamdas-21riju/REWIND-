@@ -219,8 +219,8 @@ class RewindRepository(
             .sortedByDescending { it.minutes }
             .map { it.packageName }
             .distinct()
-            .take(45)
-            .forEach { androidProvider.loadAppIcon(it) }
+            .take(60)
+            .forEach { loadAppIcon(it) }
         onUsageDataChanged()
     }
 
@@ -359,7 +359,8 @@ class RewindRepository(
             apps = appMetaDao.getAll(),
             dailyUsage = usageDao.getDailyUsage(source),
             dailySummaries = usageDao.getDailySummaries(source),
-            prefs = prefs
+            prefs = prefs,
+            hourlyUsage = usageDao.getAllHourlyUsage(source)
         )
     }
 
@@ -382,6 +383,7 @@ class RewindRepository(
             if (backup.apps.isNotEmpty()) appMetaDao.upsertAll(backup.apps)
             if (backup.dailyUsage.isNotEmpty()) usageDao.upsertDailyUsage(backup.dailyUsage)
             if (backup.dailySummaries.isNotEmpty()) usageDao.upsertDailySummaries(backup.dailySummaries)
+            if (backup.hourlyUsage.isNotEmpty()) usageDao.upsertHourlyUsage(backup.hourlyUsage)
             backup.preferences?.let { preferencesManager.replaceAll(it) }
             syncQueueDao.enqueue(
                 SyncQueueEntity(entityType = "BACKUP", entityKey = if (isJson) "JSON" else "CSV", action = "IMPORT", timestamp = System.currentTimeMillis())

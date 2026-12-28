@@ -73,6 +73,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -819,6 +820,12 @@ fun DailyComparisonBarChart(
     val totalBackdropBrush = remember(c.neutral, c.surfaceMuted) {
         Brush.verticalGradient(listOf(c.neutral.copy(alpha = 0.28f), c.neutral.copy(alpha = 0.14f)))
     }
+    val idleRecordedBrush = remember(c.neutral) {
+        Brush.verticalGradient(listOf(c.neutral.copy(alpha = 0.18f), c.neutral.copy(alpha = 0.10f)))
+    }
+    val idleFutureBrush = remember(c.neutral) {
+        Brush.verticalGradient(listOf(c.neutral.copy(alpha = 0.08f), c.neutral.copy(alpha = 0.05f)))
+    }
     val barShape = remember { RoundedCornerShape(6.dp) }
     val selectedDay = remember(weekPages, pagerState.currentPage, selectedDateKey) {
         val page = weekPages.getOrNull(pagerState.currentPage).orEmpty()
@@ -890,20 +897,19 @@ fun DailyComparisonBarChart(
                         (d.wastedMinutes / d.totalMinutes.toFloat()).coerceIn(0f, 1f)
                     } else 0f
                     val dayNum = DateUtil.dayOfMonth(d.dateKey)
-                    val barScale by animateFloatAsState(
-                        targetValue = if (isSelected) 1.05f else 1f,
-                        animationSpec = spring(dampingRatio = 0.60f, stiffness = 460f),
-                        label = "dailyBarScale"
-                    )
 
                     Column(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
-                            .graphicsLayer {
-                                scaleX = barScale
-                                scaleY = barScale
-                            }
+                            .then(
+                                if (isSelected) {
+                                    Modifier.graphicsLayer {
+                                        scaleX = 1.04f
+                                        scaleY = 1.04f
+                                    }
+                                } else Modifier
+                            )
                             .clip(RoundedCornerShape(8.dp))
                             .clickable(
                                 enabled = hasRecordedData,
@@ -930,13 +936,11 @@ fun DailyComparisonBarChart(
                                     .fillMaxHeight(totalFrac)
                                     .clip(barShape)
                                     .background(
-                                        if (d.totalMinutes > 0) totalBackdropBrush
-                                        else Brush.verticalGradient(
-                                            listOf(
-                                                c.neutral.copy(alpha = if (hasRecordedData) 0.18f else 0.08f),
-                                                c.neutral.copy(alpha = if (hasRecordedData) 0.10f else 0.05f)
-                                            )
-                                        )
+                                        when {
+                                            d.totalMinutes > 0 -> totalBackdropBrush
+                                            hasRecordedData -> idleRecordedBrush
+                                            else -> idleFutureBrush
+                                        }
                                     )
                                     .then(
                                         if (isSelected) Modifier.border(1.5.dp, c.accentTeal, barShape)
@@ -1197,6 +1201,13 @@ fun WeeklyHourlyHeatmapCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     val cellPath = remember { Path() }
+                    val density = LocalDensity.current
+                    val dashEffect = remember(density) {
+                        with(density) { PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx()), 0f) }
+                    }
+                    val selRow = selectedCell?.first ?: -1
+                    val selCol = selectedCell?.second ?: -1
+                    val selStrokeColor = if (c.isDark) Color.White else Color(0xFF0D1726)
                     Canvas(
                         modifier = Modifier
                             .width(gridWidth)
@@ -1220,7 +1231,7 @@ fun WeeklyHourlyHeatmapCard(
                         val rowStep = (rowHeight + rowSpacing).toPx()
                         val smallRadius = CornerRadius(1.8.dp.toPx(), 1.8.dp.toPx())
                         val endRadius = CornerRadius(rowH * 0.5f, rowH * 0.5f)
-                        val dashEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx()), 0f)
+                        val strokeWidthPx = 1.6.dp.toPx()
 
                         // Vertical dashed Peak line behind/across all 7 rows
                         val peakLineX = ((animatedPeakHour + 0.5f) / 24f) * size.width
@@ -1265,12 +1276,11 @@ fun WeeklyHourlyHeatmapCard(
                                 )
                                 drawPath(path = cellPath, color = color)
 
-                                val isSel = selectedCell == (r to h)
-                                if (isSel) {
+                                if (r == selRow && h == selCol) {
                                     drawPath(
                                         path = cellPath,
-                                        color = if (c.isDark) Color.White else Color(0xFF0D1726),
-                                        style = Stroke(width = 1.6.dp.toPx())
+                                        color = selStrokeColor,
+                                        style = Stroke(width = strokeWidthPx)
                                     )
                                 }
                             }

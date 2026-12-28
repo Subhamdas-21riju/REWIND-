@@ -36,4 +36,3 @@ class ExampleUnitTest {
         assertEquals(2, alloc.values.sum())
     }
 }
-

@@ -27,7 +27,8 @@ class AndroidUsageDataProvider(
 
     override val sourceId: String = "LIVE"
 
-    private val iconCache = object : LruCache<String, Bitmap>(128) {}
+    private val resolvedLabelCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val iconCache = object : LruCache<String, Bitmap>(160) {}
     private var lastEventTimestampMs: Long = 0L
     private var lastKnownForegroundPkg: String? = null
     @Volatile
@@ -248,7 +249,7 @@ class AndroidUsageDataProvider(
             val unlocks = if (keyguardHiddens > 0) keyguardHiddens else screenWakeups
             dailySummaries.add(DailySummary(dateKey = dateKey, unlocks = unlocks, source = sourceId))
 
-            if (daysAgo == 0) {
+            if (daysAgo == 0 || eventCount > 0) {
                 for (h in 0..23) {
                     val map = hourMillis[h]
                     val sumMs = map.values.sum()
@@ -335,6 +336,7 @@ class AndroidUsageDataProvider(
     }
 
     private fun resolvePackageLabel(pm: PackageManager, pkg: String): String? {
+        resolvedLabelCache[pkg]?.let { return it }
         return runCatching {
             val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 pm.getApplicationInfo(pkg, PackageManager.ApplicationInfoFlags.of(0))
@@ -342,7 +344,9 @@ class AndroidUsageDataProvider(
                 @Suppress("DEPRECATION")
                 pm.getApplicationInfo(pkg, 0)
             }
-            pm.getApplicationLabel(info)?.toString()?.takeIf { it.isNotBlank() } ?: pkg
+            (pm.getApplicationLabel(info)?.toString()?.takeIf { it.isNotBlank() } ?: pkg).also {
+                resolvedLabelCache[pkg] = it
+            }
         }.getOrNull()
     }
 
@@ -554,7 +558,9 @@ class AndroidUsageDataProvider(
     fun getCachedIcon(packageName: String): Bitmap? = iconCache.get(packageName)
 
     fun loadAppIcon(packageName: String): Bitmap? {
-        iconCache.get(packageName)?.let { return it }
+        synchronized(iconCache) {
+            iconCache.get(packageName)?.let { return it }
+        }
         val pm = context.packageManager
         val drawable = runCatching { pm.getApplicationIcon(packageName) }.getOrNull()
             ?: runCatching {
@@ -564,7 +570,9 @@ class AndroidUsageDataProvider(
             }.getOrNull()
             ?: return null
         return runCatching {
-            drawableToBitmap(drawable, 112).also { iconCache.put(packageName, it) }
+            drawableToBitmap(drawable, 96).also { bmp ->
+                synchronized(iconCache) { iconCache.put(packageName, bmp) }
+            }
         }.getOrNull()
     }
 
