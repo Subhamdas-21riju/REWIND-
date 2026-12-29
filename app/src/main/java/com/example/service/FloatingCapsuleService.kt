@@ -51,7 +51,7 @@ class FloatingCapsuleService : Service() {
             }
         }
 
-        if (CapsuleAccessibilityService.isConnected || !Settings.canDrawOverlays(this)) {
+        if (RewindAccessibilityService.isConnected || !Settings.canDrawOverlays(this)) {
             demoteNotification()
             stopSelf()
             return START_NOT_STICKY
@@ -163,7 +163,7 @@ class FloatingCapsuleService : Service() {
         tickJob?.cancel()
         tickJob = serviceScope.launch {
             while (isActive) {
-                if (CapsuleAccessibilityService.isConnected) {
+                if (RewindAccessibilityService.isConnected) {
                     demoteNotification()
                     stopSelf()
                     break
@@ -183,7 +183,7 @@ class FloatingCapsuleService : Service() {
     private suspend fun evaluateForegroundAsync() {
         val ctrl = controller ?: return
         val repo = (application as? RewindApplication)?.container?.repository ?: return
-        if (!ctrl.currentPrefs.capsuleEnabled || ctrl.pinnedApps.isEmpty() || !ctrl.checkDeviceUnlockedAndAwake()) {
+        if (!ctrl.shouldKeepWatcherActive() || !ctrl.checkDeviceUnlockedAndAwake()) {
             ctrl.clearActiveSession(hideImmediately = true)
             demoteNotification()
             return
@@ -212,7 +212,7 @@ class FloatingCapsuleService : Service() {
         private const val EXTRA_STARTED_AS_FGS = "extra_started_as_fgs"
 
         fun start(context: Context) {
-            if (CapsuleAccessibilityService.isConnected || !Settings.canDrawOverlays(context)) return
+            if (RewindAccessibilityService.isConnected || !Settings.canDrawOverlays(context)) return
             val intent = Intent(context, FloatingCapsuleService::class.java)
             // Prefer foreground startService from active UI so NO idle notification flashes in panel;
             // fall back to startForegroundService only if called from background.

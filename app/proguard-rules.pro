@@ -21,4 +21,8 @@
 #-renamesourcefileattribute SourceFile
 
 -keep class com.example.widget.* { public <init>(); }
+-keep class com.example.service.* { public <init>(); }
+-keep class com.example.worker.* { public <init>(...); }
+-keep class com.example.data.local.*Entity { *; }
+-keep class com.example.data.model.** { *; }
 

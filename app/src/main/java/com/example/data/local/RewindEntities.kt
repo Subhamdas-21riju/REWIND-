@@ -1,6 +1,7 @@
 package com.example.data.local
 
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 
 @Entity(tableName = "app_meta")
@@ -64,4 +65,37 @@ data class SyncQueueEntity(
     val action: String,
     val timestamp: Long,
     val synced: Boolean = false
+)
+
+@Entity(tableName = "time_holders")
+data class TimeHolderRuleEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val label: String,
+    val startMinutes: Int, // 0..1439
+    val endMinutes: Int,   // 0..1439 (endMinutes < startMinutes = overnight)
+    val daysMask: Int,     // bitmask Sun=1 .. Sat=64 (127 = every day)
+    val targetMode: String, // ALL_WASTED | CUSTOM_APPS
+    val targetPackagesCsv: String,
+    val enabled: Boolean = true,
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(
+    tableName = "usage_sessions",
+    indices = [
+        Index(value = ["dateKey"], name = "index_usage_sessions_dateKey"),
+        Index(value = ["packageName", "dateKey"], name = "index_usage_sessions_packageName_dateKey"),
+        Index(value = ["startTime", "endTime"], name = "index_usage_sessions_startTime_endTime"),
+        Index(value = ["source"], name = "index_usage_sessions_source")
+    ]
+)
+data class UsageSessionEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val packageName: String,
+    val appName: String,
+    val startTime: Long,
+    val endTime: Long,
+    val durationMs: Long,
+    val dateKey: String, // YYYY-MM-DD in local timezone
+    val source: String   // "ACCESSIBILITY" | "USAGE_STATS_BACKFILL"
 )

@@ -27,6 +27,8 @@ class AndroidUsageDataProvider(
 
     override val sourceId: String = "LIVE"
 
+    fun selfPackageName(): String = context.packageName
+
     private val resolvedLabelCache = java.util.concurrent.ConcurrentHashMap<String, String>()
     private val iconCache = object : LruCache<String, Bitmap>(160) {}
     private var lastEventTimestampMs: Long = 0L
@@ -294,7 +296,6 @@ class AndroidUsageDataProvider(
     private fun isCaptureOrSystemUiPackage(pkg: String, cls: String?): Boolean {
         val lowerPkg = pkg.lowercase()
         val lowerCls = cls?.lowercase().orEmpty()
-        if (lowerPkg == "com.android.systemui") return true
         return lowerPkg.contains("screenshot") ||
             lowerPkg.contains("smartcapture") ||
             lowerPkg.contains("screenrecord") ||
@@ -380,6 +381,10 @@ class AndroidUsageDataProvider(
                 @Suppress("DEPRECATION")
                 val isForegroundEvent = ev.eventType == UsageEvents.Event.ACTIVITY_RESUMED ||
                     ev.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND
+                @Suppress("DEPRECATION")
+                val isBackgroundEvent = ev.eventType == UsageEvents.Event.ACTIVITY_PAUSED ||
+                    ev.eventType == UsageEvents.Event.ACTIVITY_STOPPED ||
+                    ev.eventType == UsageEvents.Event.MOVE_TO_BACKGROUND
 
                 when {
                     isForegroundEvent -> {
@@ -387,13 +392,24 @@ class AndroidUsageDataProvider(
                         if (!pkg.isNullOrBlank()) {
                             if (isCaptureOrSystemUiPackage(pkg, ev.className)) {
                                 lastCaptureUiActive = true
-                                lastCaptureUiTs = now
+                                lastCaptureUiTs = ts
                             } else if (!isTransientSystemOverlay(pkg)) {
                                 lastCaptureUiActive = false
                                 latestPkg = pkg
                                 latestClass = ev.className
                                 sawStateEvent = true
                             }
+                        }
+                    }
+                    isBackgroundEvent -> {
+                        val pkg = ev.packageName
+                        val cls = ev.className
+                        if (!pkg.isNullOrBlank() && pkg == latestPkg &&
+                            (cls.isNullOrEmpty() || latestClass.isNullOrEmpty() || cls == latestClass)
+                        ) {
+                            latestPkg = null
+                            latestClass = null
+                            sawStateEvent = true
                         }
                     }
                     Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
@@ -430,7 +446,7 @@ class AndroidUsageDataProvider(
 
     fun isForegroundCaptureOrShadeActive(): Boolean {
         if (!lastCaptureUiActive) return false
-        return System.currentTimeMillis() - lastCaptureUiTs <= 6_000L
+        return System.currentTimeMillis() - lastCaptureUiTs <= 3_000L
     }
 
     fun isForegroundFullscreenPlayer(): Boolean {

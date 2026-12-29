@@ -47,8 +47,10 @@ import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -448,15 +450,63 @@ fun SettingsScreen(
                 Spacer(Modifier.height(8.dp))
                 PermissionBadgeRow(
                     title = if (state.permissions.accessibilityGranted) {
-                        "Smart App Trigger · No idle notification"
+                        "Accessibility Live Engine · Active"
                     } else {
-                        "Enable Smart App Trigger (instant, zero idle notif)"
+                        "Enable Accessibility Live Engine (instant pill)"
                     },
                     granted = state.permissions.accessibilityGranted
                 ) {
                     PermissionHelper.launchSafely(context, PermissionHelper.accessibilitySettingsIntent(context))
                 }
             }
+            }
+        }
+
+        // Time Holders Summary Shortcut
+        item(key = "settings_time_holders") {
+            StaggeredEntrance(1) {
+                val activeHoldCount = remember(state.timeHolders) {
+                    state.timeHolders.count { com.example.domain.TimeHolderEvaluator.isRuleActiveAt(it) }
+                }
+                val enabledCount = state.timeHolders.count { it.enabled }
+                OneUiCard(
+                    modifier = Modifier.testTag("settings_time_holders_card"),
+                    onClick = onManagePinnedApps
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text("Time Holders", style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
+                            Text(
+                                text = when {
+                                    activeHoldCount > 0 -> "$activeHoldCount active now · $enabledCount schedule${if (enabledCount == 1) "" else "s"} enabled"
+                                    enabledCount > 0 -> "$enabledCount scheduled daily hold${if (enabledCount == 1) "" else "s"}"
+                                    else -> "Lock distracting apps across multiple daily windows"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (activeHoldCount > 0) c.wasted else c.textSecondary
+                            )
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "Schedules",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = c.accentTeal
+                            )
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                contentDescription = "Open Time Holders",
+                                tint = c.accentTeal,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
             }
         }
 
@@ -565,29 +615,142 @@ fun SettingsScreen(
         // Permissions Hub
         item(key = "settings_permissions_hub") {
             StaggeredEntrance(5) {
+            val isSamsung = remember { PermissionHelper.isSamsungDevice() }
+            val needsRestrictedHint = remember { PermissionHelper.needsRestrictedSettingsHint() }
             OneUiCard {
-                Text("Permissions Hub", style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Permissions Hub", style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
+                    val readyCore = listOf(
+                        state.permissions.usageAccessGranted,
+                        state.permissions.accessibilityGranted,
+                        state.permissions.overlayGranted,
+                        state.permissions.batteryUnrestricted
+                    ).count { it }
+                    Text(
+                        text = "$readyCore/4 ready",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = if (readyCore == 4) c.productive else c.accentTeal
+                    )
+                }
                 Spacer(Modifier.height(10.dp))
-                PermissionBadgeRow("Usage Access", state.permissions.usageAccessGranted) {
+                PermissionBadgeRow(
+                    title = "1. Usage Access",
+                    subtitle = "7-day event backfill & daily unlock counts",
+                    granted = state.permissions.usageAccessGranted
+                ) {
                     PermissionHelper.launchSafely(context, PermissionHelper.usageAccessSettingsIntent(context))
                 }
                 Spacer(Modifier.height(8.dp))
-                PermissionBadgeRow("Display Over Other Apps", state.permissions.overlayGranted) {
+                PermissionBadgeRow(
+                    title = "2. Accessibility Service",
+                    subtitle = "Real-time foreground tracker, Pop Timer Pill & Time Holders",
+                    granted = state.permissions.accessibilityGranted
+                ) {
+                    PermissionHelper.launchSafely(context, PermissionHelper.accessibilitySettingsIntent(context))
+                }
+                if (!state.permissions.accessibilityGranted && needsRestrictedHint) {
+                    Spacer(Modifier.height(8.dp))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(c.accentSoft)
+                            .border(1.dp, c.accentTeal.copy(alpha = 0.25f), RoundedCornerShape(14.dp))
+                            .padding(11.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.Top,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Info,
+                                contentDescription = null,
+                                tint = c.accentTeal,
+                                modifier = Modifier.size(16.dp).padding(top = 1.dp)
+                            )
+                            Text(
+                                text = "Android 13+ sideloaded APK: tap App Info → ⋮ (top right) → Allow restricted settings before turning Accessibility on.",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, lineHeight = 15.sp),
+                                color = c.textPrimary
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                PermissionHelper.launchSafely(context, PermissionHelper.appDetailsIntent(context))
+                            },
+                            shape = CircleShape,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("settings_restricted_app_info_button")
+                        ) {
+                            Text(
+                                text = "Open App Info",
+                                style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold),
+                                color = c.accentTeal
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                PermissionBadgeRow(
+                    title = "3. Display Over Other Apps",
+                    subtitle = "Floating Pop Timer Pill & Time Holders lock shield",
+                    granted = state.permissions.overlayGranted
+                ) {
                     PermissionHelper.launchSafely(context, PermissionHelper.overlaySettingsIntent(context))
                 }
                 Spacer(Modifier.height(8.dp))
-                PermissionBadgeRow("Notifications", state.permissions.notificationsGranted) {
+                PermissionBadgeRow(
+                    title = "4. Battery Unrestricted",
+                    subtitle = "Keeps live tracking & Time Holders active in background",
+                    granted = state.permissions.batteryUnrestricted
+                ) {
+                    PermissionHelper.launchSafely(context, PermissionHelper.batteryOptimizationIntent(context))
+                }
+                if (isSamsung || !state.permissions.batteryUnrestricted) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(c.warningBg)
+                            .border(1.dp, c.warning.copy(alpha = 0.28f), RoundedCornerShape(14.dp))
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.WarningAmber,
+                            contentDescription = null,
+                            tint = c.warning,
+                            modifier = Modifier.size(16.dp).padding(top = 1.dp)
+                        )
+                        Text(
+                            text = if (isSamsung) {
+                                "Samsung One UI: disable Sleeping & Deep sleeping apps for REWIND in Device Care → Battery → Background usage limits."
+                            } else {
+                                "Samsung One UI tip: remove REWIND from Sleeping / Deep sleeping apps so the system won't pause live tracking."
+                            },
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, lineHeight = 15.sp),
+                            color = c.textPrimary
+                        )
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                PermissionBadgeRow(
+                    title = "Notifications (Optional)",
+                    subtitle = "Used only when showing live timer capsule alerts",
+                    granted = state.permissions.notificationsGranted
+                ) {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                         notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                     } else onRefreshPermissions()
-                }
-                Spacer(Modifier.height(8.dp))
-                PermissionBadgeRow("Battery Unrestricted", state.permissions.batteryUnrestricted) {
-                    PermissionHelper.launchSafely(context, PermissionHelper.batteryOptimizationIntent(context))
-                }
-                Spacer(Modifier.height(8.dp))
-                PermissionBadgeRow("Smart App Trigger (No Idle Notif)", state.permissions.accessibilityGranted) {
-                    PermissionHelper.launchSafely(context, PermissionHelper.accessibilitySettingsIntent(context))
                 }
                 }
             }
@@ -1033,12 +1196,14 @@ private fun PillTimerModeOptionCard(
 private fun PermissionBadgeRow(
     title: String,
     granted: Boolean,
+    subtitle: String? = null,
     onOpen: () -> Unit
 ) {
     val c = RewindTheme.colors
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(14.dp))
             .background(c.surfaceMuted)
             .bouncyClickable(onClick = onOpen)
@@ -1046,12 +1211,17 @@ private fun PermissionBadgeRow(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(title, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), color = c.textPrimary)
+        Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+            Text(title, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), color = c.textPrimary)
+            if (!subtitle.isNullOrBlank()) {
+                Text(subtitle, style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp), color = c.textSecondary)
+            }
+        }
         Box(
             modifier = Modifier
                 .clip(CircleShape)
                 .background(if (granted) c.productiveBg else c.warningBg)
-                .padding(horizontal = 9.dp, vertical = 3.dp)
+                .padding(horizontal = 9.dp, vertical = 4.dp)
         ) {
             Text(
                 text = if (granted) "Granted" else "Grant →",

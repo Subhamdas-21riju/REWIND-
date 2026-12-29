@@ -19,8 +19,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -28,9 +30,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.LockClock
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -51,6 +59,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -59,7 +68,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.AppCategory
+import com.example.data.model.TimeHolderRule
+import com.example.data.model.TimeHolderTargetMode
 import com.example.domain.DurationFormatter
+import com.example.domain.TimeHolderDays
+import com.example.domain.TimeHolderEvaluator
 import com.example.ui.RewindUiState
 import com.example.ui.components.AppBadgeIcon
 import com.example.ui.components.OneUiCard
@@ -69,9 +82,10 @@ import com.example.ui.components.bouncyClickable
 import com.example.ui.components.rememberAppIcon
 import com.example.ui.components.tactileRowClickable
 import com.example.ui.theme.RewindTheme
+import com.example.util.PermissionHelper
 import kotlin.math.roundToInt
 
-private enum class AppsFilterMode { ALL, WASTED, PRODUCTIVE, NORMAL, CAPSULE }
+private enum class AppsFilterMode { ALL, WASTED, PRODUCTIVE, NORMAL, CAPSULE, TIME_HOLDERS }
 
 @Composable
 fun AppsScreen(
@@ -84,14 +98,20 @@ fun AppsScreen(
     onUpdateAppCategory: (String, AppCategory) -> Unit,
     onUpdateAppLimit: (String, Int) -> Unit,
     onToggleAppPin: (String, Boolean) -> Unit,
+    onSaveTimeHolder: (TimeHolderRule) -> Unit = {},
+    onToggleTimeHolder: (Long, Boolean) -> Unit = { _, _ -> },
+    onDeleteTimeHolder: (Long) -> Unit = {},
     topContentPadding: Dp = 0.dp,
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState()
 ) {
     val c = RewindTheme.colors
+    val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
     var searchQuery by remember { mutableStateOf("") }
     var filterMode by remember { mutableStateOf(AppsFilterMode.ALL) }
+    var editorRule by remember { mutableStateOf<TimeHolderRule?>(null) }
+    var showCreateEditor by remember { mutableStateOf(false) }
 
     val today = state.todayAggregate
     val prodCount = remember(state.apps) { state.apps.count { it.category == AppCategory.PRODUCTIVE } }
@@ -108,9 +128,13 @@ fun AppsScreen(
                 AppsFilterMode.PRODUCTIVE -> entry.app.category == AppCategory.PRODUCTIVE
                 AppsFilterMode.NORMAL -> entry.app.category == AppCategory.NEUTRAL
                 AppsFilterMode.CAPSULE -> entry.app.isPinnedToCapsule
+                AppsFilterMode.TIME_HOLDERS -> false
             }
             matchesSearch && matchesFilter
         }
+    }
+    val activeHoldCount = remember(state.timeHolders) {
+        state.timeHolders.count { TimeHolderEvaluator.isRuleActiveAt(it) }
     }
 
     LazyColumn(
@@ -153,6 +177,12 @@ fun AppsScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     OneUiFilterChip("All Apps", filterMode == AppsFilterMode.ALL, { filterMode = AppsFilterMode.ALL }, testTag = "chip_all_apps")
+                    OneUiFilterChip(
+                        label = if (activeHoldCount > 0) "Time Holders · $activeHoldCount" else "Time Holders",
+                        selected = filterMode == AppsFilterMode.TIME_HOLDERS,
+                        onClick = { filterMode = AppsFilterMode.TIME_HOLDERS },
+                        testTag = "chip_time_holders"
+                    )
                     OneUiFilterChip("Wasted Apps", filterMode == AppsFilterMode.WASTED, { filterMode = AppsFilterMode.WASTED }, testTag = "chip_wasted_apps")
                     OneUiFilterChip("Productive Apps", filterMode == AppsFilterMode.PRODUCTIVE, { filterMode = AppsFilterMode.PRODUCTIVE }, testTag = "chip_productive_apps")
                     OneUiFilterChip("Floating Capsule", filterMode == AppsFilterMode.CAPSULE, { filterMode = AppsFilterMode.CAPSULE }, testTag = "chip_floating_capsule")
@@ -213,6 +243,68 @@ fun AppsScreen(
             }
         }
 
+        // Compact Time Holders quick banner on main app tabs
+        if (filterMode != AppsFilterMode.TIME_HOLDERS && filterMode != AppsFilterMode.CAPSULE) {
+            item(key = "apps_time_holders_banner") {
+                val enabledTotal = state.timeHolders.count { it.enabled }
+                OneUiCard(
+                    modifier = Modifier
+                        .padding(bottom = 10.dp)
+                        .testTag("apps_time_holders_banner"),
+                    padding = 14.dp,
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        filterMode = AppsFilterMode.TIME_HOLDERS
+                    }
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(
+                                    if (activeHoldCount > 0) c.wasted.copy(alpha = 0.16f)
+                                    else c.accentTeal.copy(alpha = 0.14f)
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.LockClock,
+                                contentDescription = null,
+                                tint = if (activeHoldCount > 0) c.wasted else c.accentTeal,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Time Holders",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = c.textPrimary
+                            )
+                            Text(
+                                text = when {
+                                    activeHoldCount > 0 -> "$activeHoldCount active now · ${state.timeHolders.size} schedule${if (state.timeHolders.size == 1) "" else "s"}"
+                                    enabledTotal > 0 -> "$enabledTotal active schedule${if (enabledTotal == 1) "" else "s"} configured"
+                                    else -> "Lock distracting apps across multiple hours per day"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (activeHoldCount > 0) c.wasted else c.textSecondary
+                            )
+                        }
+                        Text(
+                            text = if (state.timeHolders.isEmpty()) "Set up →" else "Manage →",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = c.accentTeal
+                        )
+                    }
+                }
+            }
+        }
+
         // Floating Capsule Controls Panel when Floating Capsule chip is selected
         if (filterMode == AppsFilterMode.CAPSULE) {
             item(key = "apps_capsule_controls") {
@@ -256,11 +348,241 @@ fun AppsScreen(
                             )
                         )
                     }
+                    if (!state.permissions.accessibilityGranted) {
+                        Spacer(Modifier.height(12.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(c.warningBg)
+                                .bouncyClickable {
+                                    PermissionHelper.launchSafely(context, PermissionHelper.accessibilitySettingsIntent(context))
+                                }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                Text("Enable Smart App Trigger", style = MaterialTheme.typography.labelLarge, color = c.warning)
+                                Text("Ensures full-screen apps count smoothly with zero idle notification", style = MaterialTheme.typography.labelSmall, color = c.textSecondary)
+                            }
+                            Text("Enable →", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = c.warning)
+                        }
+                    }
                 }
             }
         }
 
-        if (filteredEntries.isEmpty()) {
+        if (filterMode == AppsFilterMode.TIME_HOLDERS) {
+            item(key = "time_holders_header") {
+                OneUiCard(modifier = Modifier.padding(bottom = 10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                            Text("Time Holders", style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
+                            Text(
+                                text = "Add multiple daily windows to lock selected or Wasted apps from opening.",
+                                style = MaterialTheme.typography.labelSmall.copy(lineHeight = 16.sp),
+                                color = c.textSecondary
+                            )
+                        }
+                        Button(
+                            onClick = { showCreateEditor = true },
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(containerColor = c.accentTeal),
+                            modifier = Modifier.testTag("add_time_holder_button")
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onPrimary)
+                            Spacer(Modifier.width(4.dp))
+                            Text("Add Hold", color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                    if (!state.permissions.accessibilityGranted && !state.permissions.overlayGranted) {
+                        Spacer(Modifier.height(12.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(c.warningBg)
+                                .bouncyClickable {
+                                    PermissionHelper.launchSafely(context, PermissionHelper.accessibilitySettingsIntent(context))
+                                }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                Text("Smart App Trigger needed", style = MaterialTheme.typography.labelLarge, color = c.warning)
+                                Text("Tap to allow REWIND to detect & hold blocked apps immediately", style = MaterialTheme.typography.labelSmall, color = c.textSecondary)
+                            }
+                            Text("Grant →", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = c.warning)
+                        }
+                    } else if (!state.permissions.accessibilityGranted) {
+                        Spacer(Modifier.height(12.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(c.surfaceMuted)
+                                .bouncyClickable {
+                                    PermissionHelper.launchSafely(context, PermissionHelper.accessibilitySettingsIntent(context))
+                                }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                Text("Enable Smart App Trigger", style = MaterialTheme.typography.labelLarge, color = c.accentTeal)
+                                Text("Recommended for instant app blocking with zero background battery drain", style = MaterialTheme.typography.labelSmall, color = c.textSecondary)
+                            }
+                            Text("Enable →", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = c.accentTeal)
+                        }
+                    }
+                }
+            }
+
+            if (state.timeHolders.isEmpty()) {
+                item(key = "time_holders_empty") {
+                    OneUiCard {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.LockClock,
+                                contentDescription = null,
+                                tint = c.textTertiary,
+                                modifier = Modifier.size(34.dp)
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                text = "No Time Holders yet",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = c.textPrimary
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = "Create multiple windows per day (like Morning Work 9a–12p, Study 2p–5p, or Sleep Curfew 11p–7a).",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = c.textSecondary
+                            )
+                        }
+                    }
+                }
+            } else {
+                items(
+                    items = state.timeHolders,
+                    key = { "holder_${it.id}" }
+                ) { rule ->
+                    val isActiveNow = TimeHolderEvaluator.isRuleActiveAt(rule)
+                    val targetCount = TimeHolderEvaluator.targetAppCount(rule, state.apps)
+                    val targetText = when (rule.targetMode) {
+                        TimeHolderTargetMode.ALL_WASTED -> "All Wasted Apps ($targetCount)"
+                        TimeHolderTargetMode.CUSTOM_APPS -> {
+                            val names = rule.targetPackages.mapNotNull { pkg ->
+                                state.apps.firstOrNull { it.packageName == pkg }?.appName
+                            }
+                            when {
+                                names.isEmpty() -> "$targetCount selected app(s)"
+                                names.size <= 2 -> names.joinToString(", ")
+                                else -> "${names.take(2).joinToString(", ")} +${names.size - 2}"
+                            }
+                        }
+                    }
+                    OneUiCard(
+                        modifier = Modifier
+                            .padding(bottom = 10.dp)
+                            .testTag("time_holder_card_${rule.id}"),
+                        onClick = { editorRule = rule }
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(8.dp)
+                                            .clip(CircleShape)
+                                            .background(
+                                                when {
+                                                    isActiveNow -> c.wasted
+                                                    rule.enabled -> c.accentTeal
+                                                    else -> c.textTertiary
+                                                }
+                                            )
+                                    )
+                                    Text(
+                                        text = rule.label,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = c.textPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (isActiveNow) {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(CircleShape)
+                                                .background(c.wastedBg)
+                                                .padding(horizontal = 7.dp, vertical = 2.dp)
+                                        ) {
+                                            Text(
+                                                text = "ACTIVE",
+                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.ExtraBold),
+                                                color = c.wasted
+                                            )
+                                        }
+                                    }
+                                }
+                                Spacer(Modifier.height(5.dp))
+                                Text(
+                                    text = "${TimeHolderEvaluator.formatWindow(rule.startMinutes, rule.endMinutes)} · ${TimeHolderDays.formatDays(rule.daysMask)}",
+                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
+                                    color = c.textPrimary
+                                )
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = targetText,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = c.textSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(
+                                    onClick = { onDeleteTimeHolder(rule.id) },
+                                    modifier = Modifier.testTag("time_holder_delete_${rule.id}")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.DeleteOutline,
+                                        contentDescription = "Delete ${rule.label}",
+                                        tint = c.textTertiary
+                                    )
+                                }
+                                Switch(
+                                    checked = rule.enabled,
+                                    onCheckedChange = { onToggleTimeHolder(rule.id, it) },
+                                    colors = SwitchDefaults.colors(
+                                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                                        checkedTrackColor = if (isActiveNow) c.wasted else c.accentTeal
+                                    ),
+                                    modifier = Modifier.testTag("time_holder_toggle_${rule.id}")
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        } else if (filteredEntries.isEmpty()) {
             item(key = "apps_empty") {
                 OneUiCard {
                     Text(
@@ -395,6 +717,28 @@ fun AppsScreen(
                 }
             }
         }
+    }
+
+    if (showCreateEditor || editorRule != null) {
+        TimeHolderEditorSheet(
+            initialRule = editorRule,
+            apps = state.apps,
+            loadIcon = loadIcon,
+            getCachedIcon = getCachedIcon,
+            onDismiss = {
+                showCreateEditor = false
+                editorRule = null
+            },
+            onSave = { saved ->
+                onSaveTimeHolder(saved)
+                showCreateEditor = false
+                editorRule = null
+            },
+            onDelete = if (editorRule != null) { id ->
+                onDeleteTimeHolder(id)
+                editorRule = null
+            } else null
+        )
     }
 }
 

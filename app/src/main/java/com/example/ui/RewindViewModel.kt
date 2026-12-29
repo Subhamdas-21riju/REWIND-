@@ -23,7 +23,9 @@ import com.example.data.model.PillTimerMode
 import com.example.data.model.RoastTone
 import com.example.data.model.SyncStatus
 import com.example.data.model.ThemePreference
+import com.example.data.model.TimeHolderRule
 import com.example.data.model.UserPreferences
+import com.example.data.repository.ActiveSessionSnapshot
 import com.example.data.repository.RewindRepository
 import com.example.domain.MonthlyTrendPoint
 import com.example.domain.RegretSummary
@@ -34,9 +36,9 @@ import com.example.domain.UsageAggregate
 import com.example.domain.UsageAggregator
 import com.example.domain.WrappedGenerator
 import com.example.domain.WrappedSlide
-import com.example.service.CapsuleAccessibilityService
 import com.example.service.CapsuleOverlayController
 import com.example.service.FloatingCapsuleService
+import com.example.service.RewindAccessibilityService
 import com.example.util.DateUtil
 import com.example.util.PermissionHelper
 import com.example.util.PermissionStatusSnapshot
@@ -109,6 +111,8 @@ data class RewindUiState(
     val selectedAppForSheet: AppMeta? = null,
     val selectedAppHistory: List<Pair<String, Int>> = emptyList(),
     val wrappedState: WrappedState = WrappedState(),
+    val timeHolders: List<TimeHolderRule> = emptyList(),
+    val activeSession: ActiveSessionSnapshot = ActiveSessionSnapshot(),
     val importStatusMessage: String? = null,
     val importInProgress: Boolean = false,
     val allSortedDates: List<String> = emptyList()
@@ -137,9 +141,10 @@ class RewindViewModel(
         wrappedHubOpen,
         wrappedSelection,
         permissionsState,
-        importStatus
-    ) { hubOpen, selection, perms, imp ->
-        MetaExtraSnapshot(hubOpen, selection, perms, imp.first, imp.second)
+        importStatus,
+        combine(repository.timeHoldersFlow, repository.activeSessionFlow) { holders, active -> holders to active }
+    ) { hubOpen, selection, perms, imp, (holders, active) ->
+        MetaExtraSnapshot(hubOpen, selection, perms, imp.first, imp.second, holders, active)
     }
 
     private val dataFlow = combine(
@@ -394,6 +399,8 @@ class RewindViewModel(
                 previousMonths = agg.previousEndedMonths,
                 annualUnlocked = agg.annualUnlocked
             ),
+            timeHolders = meta.timeHolders,
+            activeSession = meta.activeSession,
             importStatusMessage = meta.importMessage,
             importInProgress = meta.importInProgress,
             allSortedDates = agg.sortedKeys
@@ -447,7 +454,8 @@ class RewindViewModel(
         ensureCapsuleServiceRunning(
             capsuleEnabled = uiState.value.preferences.capsuleEnabled,
             overlayGranted = snap.overlayGranted,
-            hasPinnedApps = uiState.value.apps.any { it.isPinnedToCapsule }
+            hasPinnedApps = uiState.value.apps.any { it.isPinnedToCapsule },
+            hasEnabledTimeHolders = uiState.value.timeHolders.any { it.enabled }
         )
         if (snap.usageAccessGranted) {
             val now = SystemClock.elapsedRealtime()
@@ -552,15 +560,48 @@ class RewindViewModel(
         }
     }
 
+    fun saveTimeHolder(rule: TimeHolderRule) {
+        val ctx = getApplication<Application>()
+        viewModelScope.launch {
+            repository.saveTimeHolder(rule)
+            val anyEnabled = rule.enabled || uiState.value.timeHolders.any { it.enabled && it.id != rule.id }
+            ensureCapsuleServiceRunning(hasEnabledTimeHolders = anyEnabled)
+            if (rule.enabled && !PermissionHelper.hasAccessibilityServiceEnabled(ctx) && !PermissionHelper.hasOverlayPermission(ctx)) {
+                _toastEvent.emit("Saved! Enable Smart App Trigger or Overlay to block apps")
+            } else {
+                _toastEvent.emit(if (rule.id == 0L) "Time Holder created" else "Time Holder updated")
+            }
+        }
+    }
+
+    fun toggleTimeHolder(id: Long, enabled: Boolean) {
+        viewModelScope.launch {
+            repository.setTimeHolderEnabled(id, enabled)
+            val anyEnabled = enabled || uiState.value.timeHolders.any { it.enabled && it.id != id }
+            ensureCapsuleServiceRunning(hasEnabledTimeHolders = anyEnabled)
+        }
+    }
+
+    fun deleteTimeHolder(id: Long) {
+        viewModelScope.launch {
+            repository.deleteTimeHolder(id)
+            val anyEnabled = uiState.value.timeHolders.any { it.enabled && it.id != id }
+            ensureCapsuleServiceRunning(hasEnabledTimeHolders = anyEnabled)
+            _toastEvent.emit("Time Holder deleted")
+        }
+    }
+
     fun ensureCapsuleServiceRunning(
         capsuleEnabled: Boolean = uiState.value.preferences.capsuleEnabled,
         overlayGranted: Boolean = uiState.value.permissions.overlayGranted,
-        hasPinnedApps: Boolean = uiState.value.apps.any { it.isPinnedToCapsule }
+        hasPinnedApps: Boolean = uiState.value.apps.any { it.isPinnedToCapsule },
+        hasEnabledTimeHolders: Boolean = uiState.value.timeHolders.any { it.enabled }
     ) {
         val ctx = getApplication<Application>()
-        if (!capsuleEnabled || !hasPinnedApps || CapsuleAccessibilityService.isConnected || PermissionHelper.hasAccessibilityServiceEnabled(ctx)) {
+        val needsWatcher = (capsuleEnabled && hasPinnedApps) || hasEnabledTimeHolders
+        if (!needsWatcher || RewindAccessibilityService.isConnected || PermissionHelper.hasAccessibilityServiceEnabled(ctx)) {
             FloatingCapsuleService.stop(ctx)
-            if (!capsuleEnabled || !hasPinnedApps) {
+            if (!needsWatcher) {
                 CapsuleOverlayController.cancelNotification(ctx)
             }
             return
@@ -805,7 +846,9 @@ class RewindViewModel(
         val wrappedSelection: WrappedSelection?,
         val permissions: PermissionStatusSnapshot,
         val importInProgress: Boolean,
-        val importMessage: String?
+        val importMessage: String?,
+        val timeHolders: List<TimeHolderRule>,
+        val activeSession: ActiveSessionSnapshot
     )
 
     class Factory(private val app: RewindApplication) : ViewModelProvider.Factory {

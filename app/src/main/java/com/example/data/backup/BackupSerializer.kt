@@ -4,11 +4,14 @@ import com.example.data.local.AppMetaEntity
 import com.example.data.local.DailySummaryEntity
 import com.example.data.local.DailyUsageEntity
 import com.example.data.local.HourlyUsageEntity
+import com.example.data.local.TimeHolderRuleEntity
+import com.example.data.local.UsageSessionEntity
 import com.example.data.model.AppCategory
 import com.example.data.model.CapsuleCorner
 import com.example.data.model.PillTimerMode
 import com.example.data.model.RoastTone
 import com.example.data.model.ThemePreference
+import com.example.data.model.TimeHolderTargetMode
 import com.example.data.model.UserPreferences
 import org.json.JSONArray
 import org.json.JSONObject
@@ -18,6 +21,8 @@ data class ImportedBackup(
     val dailyUsage: List<DailyUsageEntity>,
     val dailySummaries: List<DailySummaryEntity>,
     val hourlyUsage: List<HourlyUsageEntity> = emptyList(),
+    val timeHolders: List<TimeHolderRuleEntity> = emptyList(),
+    val usageSessions: List<UsageSessionEntity> = emptyList(),
     val preferences: UserPreferences?,
     val summaryMessage: String
 )
@@ -29,11 +34,13 @@ object BackupSerializer {
         dailyUsage: List<DailyUsageEntity>,
         dailySummaries: List<DailySummaryEntity>,
         prefs: UserPreferences,
-        hourlyUsage: List<HourlyUsageEntity> = emptyList()
+        hourlyUsage: List<HourlyUsageEntity> = emptyList(),
+        timeHolders: List<TimeHolderRuleEntity> = emptyList(),
+        usageSessions: List<UsageSessionEntity> = emptyList()
     ): String {
         val root = JSONObject()
         root.put("app", "REWIND")
-        root.put("schemaVersion", 2)
+        root.put("schemaVersion", 4)
         root.put("exportedAt", System.currentTimeMillis())
 
         val prefsObj = JSONObject().apply {
@@ -102,6 +109,35 @@ object BackupSerializer {
             })
         }
         root.put("hourlyUsage", hourlyArr)
+
+        val holdersArr = JSONArray()
+        timeHolders.forEach { h ->
+            holdersArr.put(JSONObject().apply {
+                put("label", h.label)
+                put("startMinutes", h.startMinutes)
+                put("endMinutes", h.endMinutes)
+                put("daysMask", h.daysMask)
+                put("targetMode", h.targetMode)
+                put("targetPackagesCsv", h.targetPackagesCsv)
+                put("enabled", h.enabled)
+                put("updatedAt", h.updatedAt)
+            })
+        }
+        root.put("timeHolders", holdersArr)
+
+        val sessionsArr = JSONArray()
+        usageSessions.forEach { s ->
+            sessionsArr.put(JSONObject().apply {
+                put("packageName", s.packageName)
+                put("appName", s.appName)
+                put("startTime", s.startTime)
+                put("endTime", s.endTime)
+                put("durationMs", s.durationMs)
+                put("dateKey", s.dateKey)
+                put("source", s.source)
+            })
+        }
+        root.put("usageSessions", sessionsArr)
 
         return root.toString(2)
     }
@@ -229,14 +265,63 @@ object BackupSerializer {
             )
         }
 
+        val holdersArr = root.optJSONArray("timeHolders") ?: JSONArray()
+        val holders = buildList {
+            for (i in 0 until holdersArr.length()) {
+                val o = holdersArr.optJSONObject(i) ?: continue
+                val modeStr = o.optString("targetMode", "ALL_WASTED")
+                val safeMode = runCatching { TimeHolderTargetMode.valueOf(modeStr).name }.getOrDefault("ALL_WASTED")
+                add(
+                    TimeHolderRuleEntity(
+                        id = 0L,
+                        label = o.optString("label", "Time Holder").ifBlank { "Time Holder" },
+                        startMinutes = o.optInt("startMinutes", 540).coerceIn(0, 1439),
+                        endMinutes = o.optInt("endMinutes", 720).coerceIn(0, 1439),
+                        daysMask = o.optInt("daysMask", 127).coerceIn(1, 127),
+                        targetMode = safeMode,
+                        targetPackagesCsv = o.optString("targetPackagesCsv", ""),
+                        enabled = o.optBoolean("enabled", true),
+                        updatedAt = o.optLong("updatedAt", now)
+                    )
+                )
+            }
+        }
+
+        val sessionsArr = root.optJSONArray("usageSessions") ?: JSONArray()
+        val sessions = buildList {
+            for (i in 0 until sessionsArr.length()) {
+                val o = sessionsArr.optJSONObject(i) ?: continue
+                val pkg = o.optString("packageName", "")
+                val dateKey = o.optString("dateKey", "")
+                val startTime = o.optLong("startTime", 0L)
+                val endTime = o.optLong("endTime", 0L)
+                val durationMs = o.optLong("durationMs", (endTime - startTime).coerceAtLeast(0L))
+                if (pkg.isBlank() || dateKey.isBlank() || endTime <= startTime || durationMs <= 0L) continue
+                add(
+                    UsageSessionEntity(
+                        id = 0L,
+                        packageName = pkg,
+                        appName = o.optString("appName", pkg),
+                        startTime = startTime,
+                        endTime = endTime,
+                        durationMs = durationMs,
+                        dateKey = dateKey,
+                        source = o.optString("source", "ACCESSIBILITY")
+                    )
+                )
+            }
+        }
+
         val hourlyList = hourlyMap.values.toList()
         ImportedBackup(
             apps = apps,
             dailyUsage = usageMap.values.toList(),
             dailySummaries = summaries,
             hourlyUsage = hourlyList,
+            timeHolders = holders,
+            usageSessions = sessions,
             preferences = prefs,
-            summaryMessage = "Imported ${apps.size} apps, ${usageMap.size} daily & ${hourlyList.size} hourly records."
+            summaryMessage = "Imported ${apps.size} apps, ${usageMap.size} daily, ${hourlyList.size} hourly & ${sessions.size} sessions."
         )
     }
 

@@ -37,24 +37,59 @@ jobs:
           echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
 
-      - name: Prepare debug keystore
+      - name: Prepare signing keystore
         env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           SECRET_KEYSTORE_B64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
-          if [ -n "$SECRET_KEYSTORE_B64" ]; then
-            printf '%s' "$SECRET_KEYSTORE_B64" | tr -d '\r\n ' | base64 -d > debug.keystore
-          elif [ -f debug.keystore.base64 ]; then
-            tr -d '\r\n ' < debug.keystore.base64 | base64 -d > debug.keystore
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
+            RELEASE_KEYSTORE="$RUNNER_TEMP/my-upload-key.jks"
+            printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > "$RELEASE_KEYSTORE"
+            RESOLVED_ALIAS="${KEY_ALIAS:-upload}"
+            if [ "$RESOLVED_ALIAS" != "upload" ]; then
+              keytool -changealias -alias "$RESOLVED_ALIAS" -destalias upload -keystore "$RELEASE_KEYSTORE" -storepass "$KEYSTORE_PASSWORD" 2>/dev/null || \
+                keytool -changealias -alias "$RESOLVED_ALIAS" -destalias upload -keystore "$RELEASE_KEYSTORE" -storepass "$KEYSTORE_PASSWORD" -keypass "$KEY_PASSWORD"
+            fi
+            keytool -list -keystore "$RELEASE_KEYSTORE" -storepass "$KEYSTORE_PASSWORD" -alias upload
+            echo "USE_RELEASE_SIGNING=true" >> "$GITHUB_ENV"
+            echo "KEYSTORE_PATH=$RELEASE_KEYSTORE" >> "$GITHUB_ENV"
           else
-            cat <<'EOF' | tr -d '\r\n ' | base64 -d > debug.keystore
+            echo "USE_RELEASE_SIGNING=false" >> "$GITHUB_ENV"
+            echo "Release secrets (KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_PASSWORD) not set; using persistent debug keystore."
+            if [ -n "$SECRET_KEYSTORE_B64" ]; then
+              printf '%s' "$SECRET_KEYSTORE_B64" | tr -d '\r\n ' | base64 -d > debug.keystore
+            elif [ -f debug.keystore.base64 ]; then
+              tr -d '\r\n ' < debug.keystore.base64 | base64 -d > debug.keystore
+            else
+              cat <<'EOF' | tr -d '\r\n ' | base64 -d > debug.keystore
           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
           EOF
+            fi
+            CERT_INFO=$(keytool -list -keystore debug.keystore -storepass android -alias androiddebugkey)
+            echo "$CERT_INFO"
+            echo "$CERT_INFO" | grep -qi "D4:11:80:4A:DD:75:27:A4:F4:06:DD:56:F1:88:8B:6F:2C:10:DC:C0:73:65:5B:84:8F:2A:E0:FB:EB:4A:EC:49"
           fi
-          CERT_INFO=$(keytool -list -keystore debug.keystore -storepass android -alias androiddebugkey)
-          echo "$CERT_INFO"
-          echo "$CERT_INFO" | grep -qi "D4:11:80:4A:DD:75:27:A4:F4:06:DD:56:F1:88:8B:6F:2C:10:DC:C0:73:65:5B:84:8F:2A:E0:FB:EB:4A:EC:49"
 
-      - name: Build Debug APK
+      - name: Build Signed Release APK
+        if: env.USE_RELEASE_SIGNING == 'true'
+        env:
+          KEYSTORE_PATH: ${{ env.KEYSTORE_PATH }}
+          STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -f gradlew ]; then
+            chmod +x gradlew
+            ./gradlew :app:assembleRelease --no-daemon
+          else
+            gradle :app:assembleRelease --no-daemon
+          fi
+          echo "BUILT_APK_PATH=app/build/outputs/apk/release/app-release.apk" >> "$GITHUB_ENV"
+
+      - name: Build Debug APK (Fallback)
+        if: env.USE_RELEASE_SIGNING != 'true'
         run: |
           if [ -f gradlew ]; then
             chmod +x gradlew
@@ -62,33 +97,40 @@ jobs:
           else
             gradle :app:assembleDebug --no-daemon
           fi
+          echo "BUILT_APK_PATH=app/build/outputs/apk/debug/app-debug.apk" >> "$GITHUB_ENV"
 
-      - name: Prepare Release APK & Notes
+      - name: Clean up temporary release keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/my-upload-key.jks"
+
+      - name: Verify APK signature & prepare release notes
         run: |
           if [ "${{ github.ref_type }}" = "tag" ]; then
             RELEASE_TAG="${{ github.ref_name }}"
           else
-            RELEASE_TAG="v1.2.${{ github.run_number }}"
+            RELEASE_TAG="v1.3.${{ github.run_number }}"
           fi
           echo "RELEASE_TAG=$RELEASE_TAG" >> "$GITHUB_ENV"
 
           mkdir -p release-assets
-          cp app/build/outputs/apk/debug/app-debug.apk "release-assets/REWIND-${RELEASE_TAG}.apk"
+          cp "$BUILT_APK_PATH" "release-assets/REWIND-${RELEASE_TAG}.apk"
+          keytool -printcert -jarfile "release-assets/REWIND-${RELEASE_TAG}.apk" || true
 
           cat <<'EOF' > release_notes.md
           ## About REWIND
           **REWIND — Smart Screen Time** is a privacy-first, offline-first Android digital accountability app. Because total screen time alone never tells the whole story, REWIND separates your **Productive**, **Normal**, and **Wasted** hours locally on your device—with zero cloud tracking, accounts, or ads.
 
           ## Features
-          - **Live Usage Tracking & Focus Balance:** Real-time daily stats via Android `UsageStatsManager` (with split-screen and pop-up multi-window support), unlock count, Focus Balance score, and customizable accountability Roast Alerts.
+          - **Time Holders (Scheduled App Locks):** Lock selected or Wasted apps across multiple time windows per day (including overnight curfews and custom weekday repeats) with an instant full-screen hold shield.
+          - **Live Usage Tracking & Focus Balance:** Real-time daily stats via Android `UsageStatsManager` (with full-screen, split-screen, and pop-up support), unlock count, Focus Balance score, and customizable accountability Roast Alerts.
           - **24-Hour & Week-Paged Analytics:** Interactive 24-hour activity timeline, 7-day Sunday–Saturday bar comparison synced with an hourly heatmap, 12-month trend chart, and custom date ranges.
-          - **Pop Timer Pill (Floating Capsule):** Live floating timer for pinned apps with limit alerts, corner/opacity/scale controls, smart Auto Hide during captures/fullscreen playback, and notification shown only while an enabled app is open.
+          - **Pop Timer Pill (Floating Capsule):** Reliable monotonic live timer for full-screen & multi-window apps, limit alerts, corner/opacity/scale controls, smart Auto Hide, and notification shown only while an enabled app is open.
           - **2×1 Frosted Glass Home-Screen Widgets:** Three dark frosted pill widgets (*Today Wasted Time*, *This Year Wasted Time*, and *Year Productive Time*) with live percentage share rings.
           - **REWIND Wrapped Hub & Story Slides:** Full-screen Wrapped hub with unlock countdown, expandable monthly archives, a 4×2 hero tile for the latest completed month, shareable summary cards, and an Annual Wrapped unlocked after a full year.
-          - **Themes & Local Backup:** Light, Dark, AMOLED, and System themes plus full on-device JSON (including Hourly Rhythm) and CSV export/restore.
+          - **Themes & Local Backup:** Light, Dark, AMOLED, and System themes plus full on-device JSON (including Hourly Rhythm & Time Holders) and CSV export/restore.
 
           ---
-          *Built by Subham Das · Download the APK below to update in place. (If you previously installed a build signed before consistent signing was unified, export a JSON backup first, uninstall that old build once, install this APK, and import your JSON — all subsequent AI Studio & GitHub Release APKs update directly in place.)*
+          *Built by Subham Das · Signed consistently for seamless in-place updates. (If switching from an older build signed with a different key, export a JSON backup first, uninstall the old build once, install this APK, and restore your JSON — all future releases update directly in place.)*
           EOF
 
       - name: Publish GitHub Release
@@ -113,6 +155,6 @@ jobs:
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: REWIND-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: REWIND-apk
+          path: release-assets/*.apk
           if-no-files-found: error

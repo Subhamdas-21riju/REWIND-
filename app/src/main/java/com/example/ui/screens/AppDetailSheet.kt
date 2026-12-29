@@ -57,7 +57,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.AppCategory
 import com.example.data.model.AppMeta
+import com.example.data.model.TimeHolderRule
 import com.example.domain.DurationFormatter
+import com.example.domain.TimeHolderEvaluator
 import com.example.ui.components.AppBadgeIcon
 import com.example.ui.components.PinchZoomHistoryChart
 import com.example.ui.components.bouncyClickable
@@ -70,10 +72,12 @@ fun AppDetailSheet(
     app: AppMeta,
     history: List<Pair<String, Int>>,
     iconBitmap: Bitmap?,
+    matchingTimeHolders: List<TimeHolderRule> = emptyList(),
     onDismiss: () -> Unit,
     onChangeCategory: (AppCategory) -> Unit,
     onChangeLimit: (Int) -> Unit,
-    onTogglePin: (Boolean) -> Unit
+    onTogglePin: (Boolean) -> Unit,
+    onAddTimeHolderForApp: () -> Unit = {}
 ) {
     val c = RewindTheme.colors
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -307,6 +311,41 @@ fun AppDetailSheet(
                         checkedTrackColor = c.accentTeal
                     ),
                     modifier = Modifier.testTag("detail_pin_capsule_switch")
+                )
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            val coveringCount = matchingTimeHolders.count {
+                it.enabled && TimeHolderEvaluator.ruleTargetsPackage(it, app.packageName, app)
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(c.surfaceMuted)
+                    .bouncyClickable(pressedScale = 0.965f, onClick = onAddTimeHolderForApp)
+                    .padding(horizontal = 14.dp, vertical = 14.dp)
+                    .testTag("detail_add_time_holder"),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Time Holders", style = MaterialTheme.typography.titleSmall, color = c.textPrimary)
+                    Text(
+                        text = if (coveringCount == 0) {
+                            "Lock this app during scheduled hours"
+                        } else {
+                            "Covered by $coveringCount active Time Holder${if (coveringCount == 1) "" else "s"}"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = c.textSecondary
+                    )
+                }
+                Text(
+                    text = "+ Add Hold",
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                    color = c.accentTeal
                 )
             }
         }

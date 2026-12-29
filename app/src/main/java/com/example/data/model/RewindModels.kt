@@ -120,3 +120,21 @@ data class SyncStatus(
     val lastSyncedAt: Long = 0L,
     val conflictPolicy: String = "Last-write-wins per day snapshot"
 )
+
+enum class TimeHolderTargetMode(val label: String) {
+    ALL_WASTED("All Wasted Apps"),
+    CUSTOM_APPS("Selected Apps")
+}
+
+@Immutable
+data class TimeHolderRule(
+    val id: Long = 0L,
+    val label: String,
+    val startMinutes: Int,
+    val endMinutes: Int,
+    val daysMask: Int = 127,
+    val targetMode: TimeHolderTargetMode = TimeHolderTargetMode.ALL_WASTED,
+    val targetPackages: Set<String> = emptySet(),
+    val enabled: Boolean = true,
+    val updatedAt: Long = System.currentTimeMillis()
+)

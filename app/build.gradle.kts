@@ -17,11 +17,16 @@ android {
     minSdk = 24
     targetSdk = 37
     val ciRunNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
+    val explicitVersionCode = (project.findProperty("VERSION_CODE")?.toString()
+      ?: System.getenv("VERSION_CODE"))?.toIntOrNull()
     val buildEpochStep = ((System.currentTimeMillis() / 10_000L) - 170_000_000L)
       .toInt()
       .coerceAtLeast(1000)
-    versionCode = buildEpochStep
-    versionName = if (ciRunNumber != null) "1.2.$ciRunNumber" else "1.2.0"
+    // Always stay strictly above earlier ~9.85M epoch codes while bumping cleanly on every CI run
+    versionCode = explicitVersionCode ?: maxOf(buildEpochStep, 10_000_000 + (ciRunNumber ?: 1))
+    versionName = (project.findProperty("VERSION_NAME")?.toString()
+      ?: System.getenv("VERSION_NAME"))
+      ?: if (ciRunNumber != null) "1.3.$ciRunNumber" else "1.3.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

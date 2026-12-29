@@ -124,23 +124,45 @@ fun HomeScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // Permission prompt card if live mode & Usage Access missing
-        if (!state.preferences.demoModeEnabled && !state.permissions.usageAccessGranted) {
+        if (!state.preferences.demoModeEnabled && (!state.permissions.usageAccessGranted || !state.permissions.accessibilityGranted)) {
             item(key = "home_permission_prompt") {
+                val missingUsage = !state.permissions.usageAccessGranted
                 StaggeredEntrance(0) {
                     OneUiCard(containerColor = c.accentSoft) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Icon(Icons.Rounded.QueryStats, contentDescription = null, tint = c.accentTeal)
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("Grant Usage Access", style = MaterialTheme.typography.titleSmall, color = c.textPrimary)
-                                Text("Enable Android Usage Access to see real screen time.", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+                                Text(
+                                    text = if (missingUsage) "Grant Usage Access" else "Enable Live Accessibility Tracker",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = c.textPrimary
+                                )
+                                Text(
+                                    text = if (missingUsage) {
+                                        "Enable Android Usage Access for 7-day history backfill & real screen time."
+                                    } else {
+                                        "Turn on REWIND Accessibility Service for exact real-time session tracking & Pop Timer Pill."
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = c.textSecondary
+                                )
                             }
                         }
                         Spacer(Modifier.height(10.dp))
                         Button(
-                            onClick = { PermissionHelper.launchSafely(context, PermissionHelper.usageAccessSettingsIntent(context)) },
+                            onClick = {
+                                val intent = if (missingUsage) {
+                                    PermissionHelper.usageAccessSettingsIntent(context)
+                                } else {
+                                    PermissionHelper.accessibilitySettingsIntent(context)
+                                }
+                                PermissionHelper.launchSafely(context, intent)
+                            },
                             shape = CircleShape,
                             colors = ButtonDefaults.buttonColors(containerColor = c.accentTeal),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("home_grant_tracking_button")
                         ) { Text("Open Settings", color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.labelLarge) }
                     }
                 }
@@ -176,11 +198,32 @@ fun HomeScreen(
                         }
                     }
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "TODAY'S SCREEN TIME",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = c.textSecondary
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "TODAY'S SCREEN TIME",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = c.textSecondary
+                            )
+                            if (!state.preferences.demoModeEnabled && state.permissions.accessibilityGranted) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(c.productiveBg)
+                                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        text = if (state.activeSession.appName != null) "LIVE · ${state.activeSession.appName}" else "LIVE",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Bold),
+                                        color = c.productive,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
                         Spacer(Modifier.height(2.dp))
                         Text(
                             text = comparisonText,

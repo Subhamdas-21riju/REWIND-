@@ -94,16 +94,20 @@ class MainActivity : ComponentActivity() {
             }
 
             val hasPinnedApps = remember(state.apps) { state.apps.any { it.isPinnedToCapsule } }
+            val hasEnabledTimeHolders = remember(state.timeHolders) { state.timeHolders.any { it.enabled } }
+            var timeHolderQuickPkg by remember { mutableStateOf<String?>(null) }
             LaunchedEffect(
                 state.preferences.capsuleEnabled,
                 state.permissions.overlayGranted,
                 state.permissions.accessibilityGranted,
-                hasPinnedApps
+                hasPinnedApps,
+                hasEnabledTimeHolders
             ) {
                 viewModel.ensureCapsuleServiceRunning(
                     capsuleEnabled = state.preferences.capsuleEnabled,
                     overlayGranted = state.permissions.overlayGranted,
-                    hasPinnedApps = hasPinnedApps
+                    hasPinnedApps = hasPinnedApps,
+                    hasEnabledTimeHolders = hasEnabledTimeHolders
                 )
             }
 
@@ -209,6 +213,9 @@ class MainActivity : ComponentActivity() {
                                             onUpdateAppCategory = viewModel::setAppCategory,
                                             onUpdateAppLimit = viewModel::setAppLimit,
                                             onToggleAppPin = viewModel::setAppPinned,
+                                            onSaveTimeHolder = viewModel::saveTimeHolder,
+                                            onToggleTimeHolder = viewModel::toggleTimeHolder,
+                                            onDeleteTimeHolder = viewModel::deleteTimeHolder,
                                             topContentPadding = topContentPadding,
                                             listState = appsListState
                                         )
@@ -303,12 +310,33 @@ class MainActivity : ComponentActivity() {
                                     app = app,
                                     history = state.selectedAppHistory,
                                     iconBitmap = iconBmp,
-                                        onDismiss = viewModel::closeAppDetail,
-                                        onChangeCategory = { cat -> viewModel.setAppCategory(app.packageName, cat) },
-                                        onChangeLimit = { lim -> viewModel.setAppLimit(app.packageName, lim) },
-                                        onTogglePin = { pin -> viewModel.setAppPinned(app.packageName, pin) }
-                                    )
-                                }
+                                    matchingTimeHolders = state.timeHolders,
+                                    onDismiss = viewModel::closeAppDetail,
+                                    onChangeCategory = { cat -> viewModel.setAppCategory(app.packageName, cat) },
+                                    onChangeLimit = { lim -> viewModel.setAppLimit(app.packageName, lim) },
+                                    onTogglePin = { pin -> viewModel.setAppPinned(app.packageName, pin) },
+                                    onAddTimeHolderForApp = {
+                                        val pkg = app.packageName
+                                        viewModel.closeAppDetail()
+                                        timeHolderQuickPkg = pkg
+                                    }
+                                )
+                            }
+
+                            timeHolderQuickPkg?.let { pkg ->
+                                com.example.ui.screens.TimeHolderEditorSheet(
+                                    initialRule = null,
+                                    preselectedPackage = pkg,
+                                    apps = state.apps,
+                                    loadIcon = viewModel::loadAppIcon,
+                                    getCachedIcon = viewModel::getCachedAppIcon,
+                                    onDismiss = { timeHolderQuickPkg = null },
+                                    onSave = { saved ->
+                                        viewModel.saveTimeHolder(saved)
+                                        timeHolderQuickPkg = null
+                                    }
+                                )
+                            }
 
                                 // Full-Screen Wrapped Hub (Archive + Latest Completed Month)
                                 AnimatedVisibility(

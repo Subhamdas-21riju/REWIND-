@@ -24,10 +24,12 @@ import android.os.SystemClock
 import android.util.TypedValue
 import android.view.Display
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.app.NotificationCompat
@@ -39,8 +41,11 @@ import com.example.data.model.CapsuleCorner
 import com.example.data.model.CapsuleHealth
 import com.example.data.model.PillTimerMode
 import com.example.data.model.ThemePreference
+import com.example.data.model.TimeHolderRule
 import com.example.data.model.UserPreferences
+import com.example.domain.ActiveTimeHolderMatch
 import com.example.domain.DurationFormatter
+import com.example.domain.TimeHolderEvaluator
 import com.example.domain.UsageAggregator
 import com.example.util.DateUtil
 import kotlinx.coroutines.CoroutineScope
@@ -62,18 +67,35 @@ class CapsuleOverlayController(
     private val onDisabledOrStopped: () -> Unit = {}
 ) {
     private var windowManager: WindowManager? = null
+
+    // Floating Pop Timer Pill overlay
     private var rootView: LinearLayout? = null
     private var layoutParams: WindowManager.LayoutParams? = null
     private var dotView: View? = null
     private var timerView: TextView? = null
 
+    // Full-screen Time Holder blocking shield overlay
+    private var shieldView: FrameLayout? = null
+    private var shieldLayoutParams: WindowManager.LayoutParams? = null
+    private var shieldRuleBadgeView: TextView? = null
+    private var shieldTitleView: TextView? = null
+    private var shieldWindowView: TextView? = null
+    private var shieldUnlockView: TextView? = null
+    private var isShieldVisible = false
+
     var pinnedApps: List<AppMeta> = emptyList()
+        private set
+    var timeHolders: List<TimeHolderRule> = emptyList()
         private set
     var currentPrefs: UserPreferences = UserPreferences()
         private set
 
+    var allAppsByPackage: Map<String, AppMeta> = emptyMap()
+        private set
     private var usageByPackage: Map<String, Int> = emptyMap()
     private var activeApp: AppMeta? = null
+    private var activeBlockMatch: ActiveTimeHolderMatch? = null
+    private var activeBlockedPkg: String? = null
     private var isPillVisible = false
     private var isScreenInteractive = true
     private var lastAppliedCorner: CapsuleCorner? = null
@@ -83,6 +105,7 @@ class CapsuleOverlayController(
     private var lastDotColor: Int? = null
     private var lastNotifiedPkg: String? = null
     private var suppressedPackage: String? = null
+    private var captureHideUntilElapsedMs: Long = 0L
 
     private val elapsedExtraSeconds = mutableMapOf<String, Long>()
     private val liveSyncedTodaySeconds = mutableMapOf<String, Long>()
@@ -117,6 +140,8 @@ class CapsuleOverlayController(
                 Intent.ACTION_SCREEN_OFF -> {
                     isScreenInteractive = false
                     suppressedPackage = null
+                    captureHideUntilElapsedMs = 0L
+                    hideShieldImmediately()
                     clearActiveSession(hideImmediately = true)
                     (context.applicationContext as? RewindApplication)?.container?.repository?.resetForegroundTracking()
                 }
@@ -124,6 +149,7 @@ class CapsuleOverlayController(
                     isScreenInteractive = checkDeviceUnlockedAndAwake()
                     if (isScreenInteractive) {
                         onAutoHideConditionChanged()
+                        onStateUpdatedCallback?.invoke()
                     }
                 }
             }
@@ -139,12 +165,16 @@ class CapsuleOverlayController(
         if (rootView == null) {
             createOverlay()
         }
+        if (shieldView == null) {
+            createShieldOverlay()
+        }
         observeState()
     }
 
     fun detach() {
         observerJob?.cancel()
         observerJob = null
+        hideShieldImmediately()
         clearActiveSession(hideImmediately = true)
         if (displayListenerRegistered) {
             runCatching { context.getSystemService(DisplayManager::class.java)?.unregisterDisplayListener(displayListener) }
@@ -159,6 +189,14 @@ class CapsuleOverlayController(
         layoutParams = null
         dotView = null
         timerView = null
+
+        shieldView?.let { runCatching { windowManager?.removeView(it) } }
+        shieldView = null
+        shieldLayoutParams = null
+        shieldRuleBadgeView = null
+        shieldTitleView = null
+        shieldWindowView = null
+        shieldUnlockView = null
     }
 
     fun onConfigurationChanged() {
@@ -169,13 +207,20 @@ class CapsuleOverlayController(
 
     fun hasActiveApp(): Boolean = activeApp != null
 
+    fun hasEnabledTimeHolders(): Boolean = timeHolders.any { it.enabled }
+
+    fun isBlockingApp(): Boolean = activeBlockMatch != null
+
+    fun shouldKeepWatcherActive(): Boolean =
+        (currentPrefs.capsuleEnabled && pinnedApps.isNotEmpty()) || hasEnabledTimeHolders()
+
     fun dismissCurrentSession() {
         suppressedPackage = activeTrackedPackage
         clearActiveSession(hideImmediately = true)
     }
 
     fun onAutoHideConditionChanged() {
-        if (activeApp == null) return
+        if (activeApp == null || isShieldVisible) return
         if (shouldAutoHideOverlay()) {
             hidePillImmediately()
         } else if (!isPillVisible && suppressedPackage != activeTrackedPackage) {
@@ -185,7 +230,45 @@ class CapsuleOverlayController(
 
     suspend fun evaluateObservedPackage(fg: String?, forceCaptureHidden: Boolean = false) {
         val repo = (context.applicationContext as? RewindApplication)?.container?.repository ?: return
-        if (!currentPrefs.capsuleEnabled || !isScreenInteractive || !checkDeviceUnlockedAndAwake() || pinnedApps.isEmpty()) {
+        val awakeAndUnlocked = checkDeviceUnlockedAndAwake()
+        isScreenInteractive = awakeAndUnlocked
+        if (!awakeAndUnlocked) {
+            suppressedPackage = null
+            hideShieldImmediately()
+            clearActiveSession(hideImmediately = true)
+            return
+        }
+
+        val nowElapsed = SystemClock.elapsedRealtime()
+        if (forceCaptureHidden) {
+            captureHideUntilElapsedMs = nowElapsed + 2_500L
+        } else if (fg != null && captureHideUntilElapsedMs > 0L && nowElapsed >= captureHideUntilElapsedMs) {
+            captureHideUntilElapsedMs = 0L
+        }
+
+        // 1. Check Time Holders enforcement first (blocks access during scheduled curfew/focus windows)
+        val matchedHold = if (fg != null && hasEnabledTimeHolders()) {
+            TimeHolderEvaluator.findActiveMatch(
+                rules = timeHolders,
+                packageName = fg,
+                appMeta = allAppsByPackage[fg],
+                selfPackageName = context.packageName
+            )
+        } else {
+            null
+        }
+
+        if (matchedHold != null && fg != null) {
+            val appDisplayName = allAppsByPackage[fg]?.appName ?: fg
+            clearActiveSession(hideImmediately = true)
+            showShield(appDisplayName, fg, matchedHold)
+            return
+        } else {
+            hideShieldImmediately()
+        }
+
+        // 2. Evaluate Pop Timer Pill if enabled and at least one app is pinned
+        if (!currentPrefs.capsuleEnabled || pinnedApps.isEmpty()) {
             suppressedPackage = null
             clearActiveSession(hideImmediately = true)
             return
@@ -203,10 +286,9 @@ class CapsuleOverlayController(
             null
         }
 
-        val nowElapsed = SystemClock.elapsedRealtime()
         if (matchedApp == null) {
             suppressedPackage = null
-            if (forceCaptureHidden || shouldAutoHideOverlay()) {
+            if (isCaptureForceHidden(nowElapsed) || shouldAutoHideOverlay()) {
                 hidePillImmediately()
                 return
             }
@@ -230,21 +312,50 @@ class CapsuleOverlayController(
 
         lastMatchedForegroundMs = nowElapsed
         val isNewPackage = activeTrackedPackage != matchedApp.packageName
-        val lastLiveSync = liveSyncedAtElapsedMs[matchedApp.packageName] ?: 0L
-        if (isNewPackage || nowElapsed - lastLiveSync >= 12_000L) {
-            val demoMode = currentPrefs.demoModeEnabled
-            val liveSec = withContext(Dispatchers.IO) {
-                repo.getLiveTodayPackageSeconds(matchedApp.packageName, demoMode)
-            }
-            if (liveSec > 0L) {
-                liveSyncedTodaySeconds[matchedApp.packageName] = liveSec
-                liveSyncedAtElapsedMs[matchedApp.packageName] = SystemClock.elapsedRealtime()
-                elapsedExtraSeconds[matchedApp.packageName] = 0L
-                lastTickElapsedMs = SystemClock.elapsedRealtime()
+        val liveSnap = repo.liveSessionTracker.activeSessionFlow.value
+        val useLiveStateFlow = liveSnap.isAccessibilityTracking &&
+            liveSnap.packageName == matchedApp.packageName &&
+            !currentPrefs.demoModeEnabled
+
+        if (useLiveStateFlow) {
+            val baseSec = (liveSnap.baseTodayDurationMs / 1000L).coerceAtLeast(0L)
+            liveSyncedTodaySeconds[matchedApp.packageName] = baseSec
+            liveSyncedAtElapsedMs[matchedApp.packageName] = nowElapsed
+            elapsedExtraSeconds[matchedApp.packageName] = 0L
+        } else {
+            val lastLiveSync = liveSyncedAtElapsedMs[matchedApp.packageName] ?: 0L
+            val alreadyHasLiveBase = liveSyncedTodaySeconds.containsKey(matchedApp.packageName)
+
+            if (!alreadyHasLiveBase || nowElapsed - lastLiveSync >= 12_000L) {
+                val demoMode = currentPrefs.demoModeEnabled
+                val liveSec = withContext(Dispatchers.IO) {
+                    repo.getLiveTodayPackageSeconds(matchedApp.packageName, demoMode)
+                }
+                val syncedAt = SystemClock.elapsedRealtime()
+                liveSyncedAtElapsedMs[matchedApp.packageName] = syncedAt
+                val roomBaseSec = (usageByPackage[matchedApp.packageName] ?: 0) * 60L
+                val currentShownTotal = (liveSyncedTodaySeconds[matchedApp.packageName] ?: roomBaseSec) +
+                    (elapsedExtraSeconds[matchedApp.packageName] ?: 0L)
+
+                if (!alreadyHasLiveBase) {
+                    liveSyncedTodaySeconds[matchedApp.packageName] = if (demoMode) {
+                        roomBaseSec
+                    } else {
+                        maxOf(liveSec, roomBaseSec)
+                    }
+                    elapsedExtraSeconds[matchedApp.packageName] = 0L
+                    lastTickElapsedMs = syncedAt
+                } else if (!demoMode && liveSec > currentShownTotal) {
+                    // Only snap forward when UsageEvents caught up past our monotonic local counter;
+                    // never reset elapsedExtraSeconds backwards when UsageEvents lags behind.
+                    liveSyncedTodaySeconds[matchedApp.packageName] = liveSec
+                    elapsedExtraSeconds[matchedApp.packageName] = 0L
+                    lastTickElapsedMs = syncedAt
+                }
             }
         }
 
-        val autoHidden = forceCaptureHidden || shouldAutoHideOverlay()
+        val autoHidden = isCaptureForceHidden(nowElapsed) || shouldAutoHideOverlay()
         if (isNewPackage) {
             activeTrackedPackage = matchedApp.packageName
             activeApp = matchedApp
@@ -272,11 +383,13 @@ class CapsuleOverlayController(
     }
 
     fun refreshActiveTick() {
-        val active = activeApp ?: return
-        if (!isScreenInteractive || !checkDeviceUnlockedAndAwake()) {
+        if (!checkDeviceUnlockedAndAwake()) {
+            isScreenInteractive = false
+            hideShieldImmediately()
             clearActiveSession(hideImmediately = true)
             return
         }
+        val active = activeApp ?: return
         val nowElapsed = SystemClock.elapsedRealtime()
         val deltaSec = (nowElapsed - lastTickElapsedMs) / 1000L
         if (deltaSec >= 1L) {
@@ -285,11 +398,18 @@ class CapsuleOverlayController(
             lastTickElapsedMs += deltaSec * 1000L
         }
         refreshDisplay()
-        if (shouldAutoHideOverlay()) {
+        if (isCaptureForceHidden(nowElapsed) || shouldAutoHideOverlay()) {
             hidePillImmediately()
         } else if (!isPillVisible && suppressedPackage != active.packageName) {
             showPillAnimated()
         }
+    }
+
+    private fun isCaptureForceHidden(nowElapsed: Long): Boolean {
+        if (captureHideUntilElapsedMs <= 0L) return false
+        if (nowElapsed < captureHideUntilElapsedMs) return true
+        captureHideUntilElapsedMs = 0L
+        return false
     }
 
     fun clearActiveSession(hideImmediately: Boolean) {
@@ -322,13 +442,13 @@ class CapsuleOverlayController(
             combine(
                 repo.appsFlow,
                 repo.dailyUsageFlow,
-                repo.preferencesFlow
-            ) { apps, usage, prefs ->
+                repo.preferencesFlow,
+                repo.timeHoldersFlow
+            ) { apps, usage, prefs, holders ->
                 val today = DateUtil.todayKey()
-                val pinned = apps.filter { it.isPinnedToCapsule }
                 val todayMap = usage.filter { it.dateKey == today }.associate { it.packageName to it.minutes }
-                Triple(pinned, todayMap, prefs)
-            }.collect { (pinned, todayMap, prefs) ->
+                ObservedServiceState(apps, todayMap, prefs, holders)
+            }.collect { observed ->
                 val todayKey = DateUtil.todayKey()
                 if (todayKey != lastDateKey) {
                     lastDateKey = todayKey
@@ -337,40 +457,48 @@ class CapsuleOverlayController(
                     liveSyncedAtElapsedMs.clear()
                 }
 
+                val prefs = observed.prefs
                 val modeChangedToSession =
                     previousTimerMode != null &&
                         previousTimerMode != prefs.capsuleTimerMode &&
                         prefs.capsuleTimerMode == PillTimerMode.CURRENT_SESSION
                 previousTimerMode = prefs.capsuleTimerMode
 
-                pinnedApps = pinned
+                allAppsByPackage = observed.apps.associateBy { it.packageName }
+                pinnedApps = observed.apps.filter { it.isPinnedToCapsule }
+                timeHolders = observed.holders
+
                 val previousUsage = usageByPackage
-                todayMap.forEach { (pkg, newMin) ->
+                observed.todayUsage.forEach { (pkg, newMin) ->
                     val oldMin = previousUsage[pkg] ?: 0
-                    if (newMin > oldMin) {
+                    if (newMin > oldMin && !liveSyncedTodaySeconds.containsKey(pkg)) {
                         val currentExtra = elapsedExtraSeconds[pkg] ?: 0L
                         val reconciled = (currentExtra - (newMin - oldMin) * 60L).coerceAtLeast(0L)
                         elapsedExtraSeconds[pkg] = reconciled
                     }
                 }
-                usageByPackage = todayMap
+                usageByPackage = observed.todayUsage
                 currentPrefs = prefs
 
-                if (!prefs.capsuleEnabled) {
+                if (!shouldKeepWatcherActive()) {
+                    hideShieldImmediately()
                     clearActiveSession(hideImmediately = true)
                     onDisabledOrStopped()
                     return@collect
                 }
 
-                if (modeChangedToSession && activeTrackedPackage != null) {
-                    sessionStartElapsedMs = SystemClock.elapsedRealtime()
-                }
-
-                val stillEnabled = activeTrackedPackage?.let { pkg -> pinnedApps.firstOrNull { it.packageName == pkg } }
-                if (activeTrackedPackage != null && stillEnabled == null) {
+                if (!prefs.capsuleEnabled || pinnedApps.isEmpty()) {
                     clearActiveSession(hideImmediately = true)
-                } else if (stillEnabled != null) {
-                    activeApp = stillEnabled
+                } else {
+                    if (modeChangedToSession && activeTrackedPackage != null) {
+                        sessionStartElapsedMs = SystemClock.elapsedRealtime()
+                    }
+                    val stillEnabled = activeTrackedPackage?.let { pkg -> pinnedApps.firstOrNull { it.packageName == pkg } }
+                    if (activeTrackedPackage != null && stillEnabled == null) {
+                        clearActiveSession(hideImmediately = true)
+                    } else if (stillEnabled != null) {
+                        activeApp = stillEnabled
+                    }
                 }
 
                 applyVisualPreferences(forceCorner = false)
@@ -517,12 +645,210 @@ class CapsuleOverlayController(
 
         rootView = container
         runCatching { windowManager?.addView(container, lp) }.onFailure {
-            // Accessibility fallback if SYSTEM_ALERT_WINDOW wasn't granted yet
             if (useAccessibilityOverlay && overlayWindowType != WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY) {
                 lp.type = WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
                 runCatching { windowManager?.addView(container, lp) }
             }
         }
+    }
+
+    private fun createShieldOverlay() {
+        val wm = windowManager ?: (context.getSystemService(Context.WINDOW_SERVICE) as WindowManager).also {
+            windowManager = it
+        }
+        val lp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            overlayWindowType,
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.CENTER
+        }
+        shieldLayoutParams = lp
+
+        val backdrop = FrameLayout(context).apply {
+            visibility = View.GONE
+            isClickable = true
+            isFocusable = true
+            isFocusableInTouchMode = true
+            setBackgroundColor(Color.argb(244, 10, 13, 18))
+            setPadding(dp(22), dp(32), dp(22), dp(32))
+            setOnKeyListener { _, keyCode, event ->
+                if (keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP) {
+                    navigateToHome()
+                    true
+                } else false
+            }
+        }
+
+        val card = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(28).toFloat()
+                setColor(Color.parseColor("#161B24"))
+                setStroke(dp(1), Color.argb(56, 255, 255, 255))
+            }
+            setPadding(dp(24), dp(28), dp(24), dp(24))
+            elevation = dp(16).toFloat()
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER
+            )
+        }
+
+        val badge = TextView(context).apply {
+            text = "TIME HOLDER ACTIVE"
+            setTextColor(Color.parseColor("#FF6B8B"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            letterSpacing = 0.08f
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(999).toFloat()
+                setColor(Color.argb(38, 244, 67, 105))
+                setStroke(dp(1), Color.argb(90, 244, 67, 105))
+            }
+        }
+        shieldRuleBadgeView = badge
+
+        val title = TextView(context).apply {
+            text = "App is held right now"
+            setTextColor(Color.parseColor("#F5F7FA"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setPadding(0, dp(18), 0, dp(8))
+        }
+        shieldTitleView = title
+
+        val windowText = TextView(context).apply {
+            text = "Focus block · 9:00 AM – 12:00 PM"
+            setTextColor(Color.parseColor("#B6C0CF"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            gravity = Gravity.CENTER
+        }
+        shieldWindowView = windowText
+
+        val unlockText = TextView(context).apply {
+            text = "Unlocks at 12:00 PM"
+            setTextColor(Color.parseColor("#2DD4BF"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setPadding(0, dp(8), 0, dp(22))
+        }
+        shieldUnlockView = unlockText
+
+        val homeBtn = TextView(context).apply {
+            text = "Go to Home Screen"
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            gravity = Gravity.CENTER
+            minHeight = dp(48)
+            setPadding(dp(22), dp(13), dp(22), dp(13))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(999).toFloat()
+                setColor(Color.parseColor("#0D9488"))
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            setOnClickListener { navigateToHome() }
+        }
+
+        val manageBtn = TextView(context).apply {
+            text = "Manage Time Holders in REWIND"
+            setTextColor(Color.parseColor("#9BA7B8"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            gravity = Gravity.CENTER
+            minHeight = dp(48)
+            setPadding(dp(16), dp(12), dp(16), dp(8))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dp(8)
+            }
+            setOnClickListener { openRewindTimeHolders() }
+        }
+
+        card.addView(badge)
+        card.addView(title)
+        card.addView(windowText)
+        card.addView(unlockText)
+        card.addView(homeBtn)
+        card.addView(manageBtn)
+        backdrop.addView(card)
+
+        shieldView = backdrop
+        runCatching { wm.addView(backdrop, lp) }.onFailure {
+            if (useAccessibilityOverlay && overlayWindowType != WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY) {
+                lp.type = WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+                runCatching { wm.addView(backdrop, lp) }
+            }
+        }
+    }
+
+    private fun showShield(appName: String, pkg: String, match: ActiveTimeHolderMatch) {
+        val view = shieldView ?: return
+        activeBlockMatch = match
+        activeBlockedPkg = pkg
+
+        shieldRuleBadgeView?.text = "${match.rule.label.uppercase()} · TIME HOLDER"
+        shieldTitleView?.text = "$appName is held right now"
+        shieldWindowView?.text = "${match.windowFormatted} · ${com.example.domain.TimeHolderDays.formatDays(match.rule.daysMask)}"
+        shieldUnlockView?.text = match.unlocksAtFormatted
+
+        if (!isShieldVisible || view.visibility != View.VISIBLE) {
+            isShieldVisible = true
+            view.alpha = 0f
+            view.visibility = View.VISIBLE
+            view.animate().cancel()
+            view.animate()
+                .alpha(1f)
+                .setDuration(160L)
+                .setInterpolator(DecelerateInterpolator(1.4f))
+                .start()
+            view.requestFocus()
+        }
+    }
+
+    private fun hideShieldImmediately() {
+        activeBlockMatch = null
+        activeBlockedPkg = null
+        val view = shieldView ?: return
+        isShieldVisible = false
+        view.animate().cancel()
+        if (view.visibility != View.GONE) {
+            view.visibility = View.GONE
+        }
+    }
+
+    private fun navigateToHome() {
+        hideShieldImmediately()
+        val homeIntent = Intent(Intent.ACTION_MAIN).apply {
+            addCategory(Intent.CATEGORY_HOME)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { context.startActivity(homeIntent) }
+    }
+
+    private fun openRewindTimeHolders() {
+        hideShieldImmediately()
+        val openIntent = Intent(context, MainActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        }
+        runCatching { context.startActivity(openIntent) }
     }
 
     private fun snapToNearestEdge(view: View, lp: WindowManager.LayoutParams) {
@@ -606,15 +932,19 @@ class CapsuleOverlayController(
             if (d.displayId == Display.DEFAULT_DISPLAY || d.state == Display.STATE_OFF) return@any false
             if ((d.flags and Display.FLAG_PRESENTATION) != 0) return@any false
             val lowerName = d.name?.lowercase().orEmpty()
-            val isPhysicalSubDisplay = lowerName.contains("built-in") || lowerName.contains("cover")
-            !isPhysicalSubDisplay && (
-                lowerName.contains("record") ||
-                    lowerName.contains("projection") ||
+            val isPhysicalOrSystemUi = lowerName.contains("built-in") ||
+                lowerName.contains("cover") ||
+                lowerName.contains("aod") ||
+                lowerName.contains("edge")
+            !isPhysicalOrSystemUi && (
+                lowerName.contains("screenrecord") ||
+                    lowerName.contains("screencapture") ||
+                    lowerName.contains("screen_capture") ||
+                    lowerName.contains("mediaprojection") ||
+                    lowerName.contains("wifidisplay") ||
+                    lowerName.contains("scrcpy") ||
                     lowerName.contains("cast") ||
-                    lowerName.contains("mirror") ||
-                    lowerName.contains("virtual") ||
-                    lowerName.contains("screen") ||
-                    (d.flags and Display.FLAG_PRIVATE) != 0
+                    lowerName.contains("mirror")
                 )
         } == true
     }
@@ -652,18 +982,32 @@ class CapsuleOverlayController(
 
     private fun refreshDisplay() {
         val active = activeApp ?: return
-        val extraSec = elapsedExtraSeconds[active.packageName] ?: 0L
-        val baseSec = if (!currentPrefs.demoModeEnabled && liveSyncedTodaySeconds.containsKey(active.packageName)) {
-            liveSyncedTodaySeconds[active.packageName] ?: 0L
-        } else {
-            (usageByPackage[active.packageName] ?: 0) * 60L
-        }
-        val totalSeconds = baseSec + extraSec
-        val totalMin = totalSeconds / 60f
+        val repo = (context.applicationContext as? RewindApplication)?.container?.repository
+        val liveSnap = repo?.liveSessionTracker?.activeSessionFlow?.value
+        val useLiveStateFlow = liveSnap != null &&
+            liveSnap.isAccessibilityTracking &&
+            liveSnap.packageName == active.packageName &&
+            !currentPrefs.demoModeEnabled
 
-        val sessionSeconds = if (sessionStartElapsedMs > 0L) {
-            ((SystemClock.elapsedRealtime() - sessionStartElapsedMs) / 1000L).coerceAtLeast(0L)
-        } else 0L
+        val sessionSeconds: Long
+        val totalSeconds: Long
+        if (useLiveStateFlow && liveSnap != null) {
+            val nowMs = System.currentTimeMillis()
+            sessionSeconds = liveSnap.currentSessionElapsedSeconds(nowMs)
+            totalSeconds = liveSnap.todayTotalSeconds(nowMs)
+        } else {
+            val extraSec = elapsedExtraSeconds[active.packageName] ?: 0L
+            val baseSec = if (!currentPrefs.demoModeEnabled && liveSyncedTodaySeconds.containsKey(active.packageName)) {
+                liveSyncedTodaySeconds[active.packageName] ?: 0L
+            } else {
+                (usageByPackage[active.packageName] ?: 0) * 60L
+            }
+            totalSeconds = baseSec + extraSec
+            sessionSeconds = if (sessionStartElapsedMs > 0L) {
+                ((SystemClock.elapsedRealtime() - sessionStartElapsedMs) / 1000L).coerceAtLeast(0L)
+            } else 0L
+        }
+        val totalMin = totalSeconds / 60f
 
         val nextText = when (currentPrefs.capsuleTimerMode) {
             PillTimerMode.CURRENT_SESSION -> DurationFormatter.formatSessionSeconds(sessionSeconds)
@@ -709,6 +1053,13 @@ class CapsuleOverlayController(
 
     private fun dp(value: Int): Int =
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value.toFloat(), context.resources.displayMetrics).toInt()
+
+    private data class ObservedServiceState(
+        val apps: List<AppMeta>,
+        val todayUsage: Map<String, Int>,
+        val prefs: UserPreferences,
+        val holders: List<TimeHolderRule>
+    )
 
     companion object {
         const val CHANNEL_ID = "rewind_floating_capsule"

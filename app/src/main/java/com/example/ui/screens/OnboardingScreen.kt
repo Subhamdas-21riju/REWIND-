@@ -1,9 +1,5 @@
 package com.example.ui.screens
 
-import android.Manifest
-import android.os.Build
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -43,14 +39,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.AutoGraph
+import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.QueryStats
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -122,14 +121,11 @@ fun OnboardingScreen(
     val scope = rememberCoroutineScope()
     val pagerState = rememberPagerState(pageCount = { 4 })
 
-    val notifLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { onRefreshPermissions() }
-
     val readyCount = listOf(
         permissions.usageAccessGranted,
+        permissions.accessibilityGranted,
         permissions.overlayGranted,
-        permissions.notificationsGranted
+        permissions.batteryUnrestricted
     ).count { it }
 
     Box(
@@ -246,6 +242,20 @@ fun OnboardingScreen(
                                     PermissionHelper.usageAccessSettingsIntent(context)
                                 )
                             },
+                            onRequestAccessibility = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                PermissionHelper.launchSafely(
+                                    context,
+                                    PermissionHelper.accessibilitySettingsIntent(context)
+                                )
+                            },
+                            onOpenAppInfoRestricted = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                PermissionHelper.launchSafely(
+                                    context,
+                                    PermissionHelper.appDetailsIntent(context)
+                                )
+                            },
                             onRequestOverlay = {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 PermissionHelper.launchSafely(
@@ -253,21 +263,16 @@ fun OnboardingScreen(
                                     PermissionHelper.overlaySettingsIntent(context)
                                 )
                             },
-                            onRequestNotifications = {
+                            onRequestBattery = {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                    notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                } else {
-                                    onRefreshPermissions()
-                                }
+                                PermissionHelper.launchSafely(
+                                    context,
+                                    PermissionHelper.batteryOptimizationIntent(context)
+                                )
                             },
                             onContinueLive = {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 onContinueLive()
-                            },
-                            onExploreDemo = {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onExploreDemo()
                             }
                         )
                     }
@@ -908,12 +913,17 @@ private fun SlideQuickSetup(
     permissions: PermissionStatusSnapshot,
     readyCount: Int,
     onRequestUsage: () -> Unit,
+    onRequestAccessibility: () -> Unit,
+    onOpenAppInfoRestricted: () -> Unit,
     onRequestOverlay: () -> Unit,
-    onRequestNotifications: () -> Unit,
-    onContinueLive: () -> Unit,
-    onExploreDemo: () -> Unit
+    onRequestBattery: () -> Unit,
+    onContinueLive: () -> Unit
 ) {
     val c = RewindTheme.colors
+    val coreReady = permissions.usageAccessGranted && permissions.accessibilityGranted
+    val isSamsung = remember { PermissionHelper.isSamsungDevice() }
+    val needsRestrictedHint = remember { PermissionHelper.needsRestrictedSettingsHint() }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -946,25 +956,25 @@ private fun SlideQuickSetup(
                     modifier = Modifier
                         .clip(CircleShape)
                         .background(
-                            if (permissions.usageAccessGranted) c.productiveBg
+                            if (coreReady) c.productiveBg
                             else c.accentTeal.copy(alpha = 0.14f)
                         )
                         .padding(horizontal = 10.dp, vertical = 4.dp)
                 ) {
                     Text(
-                        text = if (permissions.usageAccessGranted) "Ready · $readyCount/3" else "$readyCount of 3 granted",
+                        text = if (readyCount == 4) "All 4 Ready" else "$readyCount of 4 granted",
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold
                         ),
-                        color = if (permissions.usageAccessGranted) c.productive else c.accentTeal
+                        color = if (coreReady) c.productive else c.accentTeal
                     )
                 }
             }
 
             Spacer(Modifier.height(6.dp))
             Text(
-                text = "Grant Usage Access to match your phone's real screen time, or continue and set permissions anytime in Settings.",
+                text = "Enable these 4 permissions for real-time second-by-second tracking, 7-day history backfill, and instant Pop Timer Pill.",
                 style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
                 color = c.textSecondary
             )
@@ -973,30 +983,123 @@ private fun SlideQuickSetup(
 
             PermissionActionRow(
                 icon = Icons.Rounded.QueryStats,
-                title = "Usage Access",
-                subtitle = "Required for live screen time, unlocks & continuous app history.",
-                requiredBadge = "Required",
+                title = "1. Usage Access",
+                subtitle = "Backfills the past 7 days of app history & daily unlock counts.",
+                requiredBadge = "Backfill",
                 granted = permissions.usageAccessGranted,
-                onClick = onRequestUsage
+                onClick = onRequestUsage,
+                modifier = Modifier.testTag("onboarding_perm_usage")
             )
+
             Spacer(Modifier.height(10.dp))
+
+            PermissionActionRow(
+                icon = Icons.Rounded.AccessibilityNew,
+                title = "2. Accessibility Service",
+                subtitle = "Tracks exact foreground app sessions live, drives Pop Timer Pill & Time Holders.",
+                requiredBadge = "Live Engine",
+                granted = permissions.accessibilityGranted,
+                onClick = onRequestAccessibility,
+                modifier = Modifier.testTag("onboarding_perm_accessibility")
+            )
+
+            AnimatedVisibility(visible = !permissions.accessibilityGranted && needsRestrictedHint) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(c.accentSoft)
+                        .border(1.dp, c.accentTeal.copy(alpha = 0.25f), RoundedCornerShape(16.dp))
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Info,
+                            contentDescription = null,
+                            tint = c.accentTeal,
+                            modifier = Modifier.size(16.dp).padding(top = 1.dp)
+                        )
+                        Text(
+                            text = "Android 13+ APK sideload note: if Accessibility toggle is greyed out, open App Info → tap ⋮ (top right) → Allow restricted settings first.",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, lineHeight = 15.sp),
+                            color = c.textPrimary
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = onOpenAppInfoRestricted,
+                        shape = CircleShape,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("onboarding_app_info_restricted_button")
+                    ) {
+                        Text(
+                            text = "Open App Info (Allow restricted settings)",
+                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold),
+                            color = c.accentTeal
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+
             PermissionActionRow(
                 icon = Icons.Rounded.PictureInPictureAlt,
-                title = "Display Over Other Apps",
-                subtitle = "Powers the Pop Timer Pill inside enabled apps.",
-                requiredBadge = null,
+                title = "3. Display Over Other Apps",
+                subtitle = "Draws the live floating Pop Timer Pill & Time Holders lock shield.",
+                requiredBadge = "Pill",
                 granted = permissions.overlayGranted,
-                onClick = onRequestOverlay
+                onClick = onRequestOverlay,
+                modifier = Modifier.testTag("onboarding_perm_overlay")
             )
+
             Spacer(Modifier.height(10.dp))
+
             PermissionActionRow(
-                icon = Icons.Rounded.Notifications,
-                title = "Notifications",
-                subtitle = "Keeps the Pop Timer Pill watcher active reliably.",
-                requiredBadge = null,
-                granted = permissions.notificationsGranted,
-                onClick = onRequestNotifications
+                icon = Icons.Rounded.BatteryChargingFull,
+                title = "4. Battery Unrestricted",
+                subtitle = "Prevents Android from pausing background tracking or Time Holders.",
+                requiredBadge = if (isSamsung) "One UI" else null,
+                granted = permissions.batteryUnrestricted,
+                onClick = onRequestBattery,
+                modifier = Modifier.testTag("onboarding_perm_battery")
             )
+
+            if (isSamsung || !permissions.batteryUnrestricted) {
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(c.warningBg)
+                        .border(1.dp, c.warning.copy(alpha = 0.28f), RoundedCornerShape(14.dp))
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.WarningAmber,
+                        contentDescription = null,
+                        tint = c.warning,
+                        modifier = Modifier.size(16.dp).padding(top = 1.dp)
+                    )
+                    Text(
+                        text = if (isSamsung) {
+                            "Samsung One UI detected: set Battery to Unrestricted AND remove REWIND from Sleeping / Deep sleeping apps in Device Care."
+                        } else {
+                            "Samsung One UI & OEM tip: disable Sleeping / Deep sleeping apps and set Battery to Unrestricted so tracking stays exact."
+                        },
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, lineHeight = 15.sp),
+                        color = c.textPrimary
+                    )
+                }
+            }
         }
 
         Column(
@@ -1013,7 +1116,7 @@ private fun SlideQuickSetup(
                     .testTag("onboarding_continue_live_button")
             ) {
                 Text(
-                    text = if (permissions.usageAccessGranted) "Start Live Tracking" else "Continue to REWIND",
+                    text = if (coreReady) "Start Live Hybrid Tracking" else "Continue to REWIND",
                     style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp, fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onPrimary
                 )
@@ -1050,7 +1153,8 @@ private fun PermissionActionRow(
     subtitle: String,
     requiredBadge: String?,
     granted: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val c = RewindTheme.colors
     val rowBg by animateColorAsState(
@@ -1065,7 +1169,7 @@ private fun PermissionActionRow(
     )
 
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 64.dp)
             .clip(RoundedCornerShape(18.dp))

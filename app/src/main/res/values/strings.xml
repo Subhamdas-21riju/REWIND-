@@ -20,8 +20,8 @@
     <string name="capsule_notification_text">Tracking enabled app screen time</string>
     <string name="capsule_notification_title_app">%1$s · Pop Timer Active</string>
     <string name="capsule_notification_text_app">Live timer running · Tap Hide to dismiss</string>
-    <string name="accessibility_service_label">REWIND Smart App Trigger</string>
-    <string name="accessibility_service_description">Detects when a pinned app opens so REWIND shows the Pop Timer Pill and its notification only while an enabled app is open—never while idle.</string>
+    <string name="accessibility_service_label">REWIND Live Tracker &amp; Pill</string>
+    <string name="accessibility_service_description">Tracks exact foreground app sessions in real time for accurate screen time, displays the Pop Timer Pill, and enforces Time Holders schedules—all 100% on-device.</string>
     <string name="fgs_special_use_subtype">Floating screen time accountability capsule overlay displaying live timer for user-pinned apps</string>
     <string name="widget_today_wasted_name">Today Wasted Time</string>
     <string name="widget_today_wasted_desc">2×1 frosted pill showing today\'s wasted screen time and share ring.</string>

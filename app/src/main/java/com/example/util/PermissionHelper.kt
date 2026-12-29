@@ -70,18 +70,25 @@ object PermissionHelper {
     }
 
     fun hasAccessibilityServiceEnabled(context: Context): Boolean {
-        if (com.example.service.CapsuleAccessibilityService.isConnected) return true
+        if (com.example.service.RewindAccessibilityService.isConnected) return true
         val enabled = Settings.Secure.getString(
             context.contentResolver,
             Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
         ) ?: return false
         val pkg = context.packageName
-        val targetFull = "$pkg/com.example.service.CapsuleAccessibilityService"
-        val targetShort = "$pkg/.service.CapsuleAccessibilityService"
+        val targetFull = "$pkg/com.example.service.RewindAccessibilityService"
+        val targetShort = "$pkg/.service.RewindAccessibilityService"
         return enabled.split(':').any { entry ->
             entry.equals(targetFull, ignoreCase = true) || entry.equals(targetShort, ignoreCase = true)
         }
     }
+
+    fun isSamsungDevice(): Boolean {
+        return Build.MANUFACTURER.equals("samsung", ignoreCase = true) ||
+            Build.BRAND.equals("samsung", ignoreCase = true)
+    }
+
+    fun needsRestrictedSettingsHint(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
 
     fun usageAccessSettingsIntent(context: Context): Intent {
         return Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).apply {
