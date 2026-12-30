@@ -36,14 +36,16 @@ import java.util.concurrent.ConcurrentHashMap
  * - Filters out SystemUI, keyboards, permission prompts, and transient overlays so active sessions stay unbroken.
  * - Immediately closes & persists sessions (split across 00:00 midnight) on app switch, Home return,
  *   or ACTION_SCREEN_OFF / lock screen.
- * - Streams the live active package and session start clock via LiveSessionTracker StateFlow
- *   so UI screens and the Pop Timer Pill update live without polling UsageStatsManager.
+ * - Shows Pop Timer Pill + active notification ONLY while an enabled (pinned) app is foregrounded,
+ *   and clears both immediately upon leaving, locking, or returning Home.
+ * - Enforces Time Holders immediately and uses GLOBAL_ACTION_HOME for instant glitch-free blocking exits.
  */
 class RewindAccessibilityService : AccessibilityService() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var controller: CapsuleOverlayController? = null
     private var activeTickJob: Job? = null
+    private var overlayEvalJob: Job? = null
 
     private var activePackage: String? = null
     private var activeAppName: String? = null
@@ -61,20 +63,27 @@ class RewindAccessibilityService : AccessibilityService() {
             when (intent?.action) {
                 Intent.ACTION_SCREEN_OFF -> {
                     val now = System.currentTimeMillis()
+                    overlayEvalJob?.cancel()
                     closeActiveSession(now)
                     stopTickJob()
                     controller?.clearActiveSession(hideImmediately = true)
+                    CapsuleOverlayController.cancelNotification(this@RewindAccessibilityService)
                 }
                 Intent.ACTION_USER_PRESENT,
                 Intent.ACTION_SCREEN_ON -> {
                     if (!isDeviceAwakeAndUnlocked()) {
+                        overlayEvalJob?.cancel()
                         closeActiveSession(System.currentTimeMillis())
                         stopTickJob()
                         controller?.clearActiveSession(hideImmediately = true)
+                        CapsuleOverlayController.cancelNotification(this@RewindAccessibilityService)
                     } else {
                         controller?.onAutoHideConditionChanged()
-                        activePackage?.let { pkg ->
-                            serviceScope.launch { evaluatePackageOverlay(pkg) }
+                        val currentPkg = activePackage
+                        if (currentPkg != null) {
+                            launchOverlayEval(currentPkg)
+                        } else {
+                            probeForegroundFallbackAndSync()
                         }
                     }
                 }
@@ -89,8 +98,9 @@ class RewindAccessibilityService : AccessibilityService() {
         refreshPackageCaches()
         registerScreenStateReceiver()
 
-        (application as? RewindApplication)?.container?.liveSessionTracker
-            ?.setAccessibilityTracking(true)
+        val container = (application as? RewindApplication)?.container
+        container?.repository?.resetForegroundTracking()
+        container?.liveSessionTracker?.setAccessibilityTracking(true)
 
         val hideIntent = PendingIntent.getService(
             this,
@@ -125,19 +135,28 @@ class RewindAccessibilityService : AccessibilityService() {
                 CapsuleOverlayController.cancelNotification(this)
             }
         )
+        ctrl.onRequestHome = {
+            runCatching { performGlobalAction(GLOBAL_ACTION_HOME) }.getOrDefault(false)
+        }
+        ctrl.onShieldExitRequested = {
+            closeActiveSession(System.currentTimeMillis())
+        }
         ctrl.onStateUpdatedCallback = {
             val targetPkg = activePackage
-            serviceScope.launch {
-                if (!targetPkg.isNullOrBlank() && isDeviceAwakeAndUnlocked()) {
-                    evaluatePackageOverlay(targetPkg)
-                } else {
-                    ctrl.evaluateObservedPackage(null, forceCaptureHidden = false)
-                }
+            if (!targetPkg.isNullOrBlank() && isDeviceAwakeAndUnlocked()) {
+                launchOverlayEval(targetPkg)
+            } else if (targetPkg == null && isDeviceAwakeAndUnlocked()) {
+                probeForegroundFallbackAndSync()
+            } else {
+                launchClearOverlay()
             }
         }
         ctrl.attach()
         controller = ctrl
         CapsuleOverlayController.cancelNotification(this)
+        if (isDeviceAwakeAndUnlocked()) {
+            probeForegroundFallbackAndSync()
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -146,6 +165,7 @@ class RewindAccessibilityService : AccessibilityService() {
             if (controller?.hasEnabledTimeHolders() != true) {
                 stopTickJob()
             }
+            CapsuleOverlayController.cancelNotification(this)
         }
         return super.onStartCommand(intent, flags, startId)
     }
@@ -165,8 +185,10 @@ class RewindAccessibilityService : AccessibilityService() {
         // 1. Screenshot / Screen-recording capture UI -> hide pill briefly without ending app session
         if (isCapturePackage(pkg, cls)) {
             if (ctrl?.hasActiveApp() == true && activePackage != null) {
-                serviceScope.launch {
-                    ctrl.evaluateObservedPackage(activePackage, forceCaptureHidden = true)
+                val trackedPkg = activePackage
+                overlayEvalJob?.cancel()
+                overlayEvalJob = serviceScope.launch {
+                    ctrl.evaluateObservedPackage(trackedPkg, forceCaptureHidden = true, allowTransientGrace = false)
                 }
             }
             return
@@ -179,19 +201,19 @@ class RewindAccessibilityService : AccessibilityService() {
 
         // 3. If screen is off or locked, stop any running session cleanly
         if (!isDeviceAwakeAndUnlocked()) {
+            overlayEvalJob?.cancel()
             closeActiveSession(now)
             stopTickJob()
             ctrl?.clearActiveSession(hideImmediately = true)
+            CapsuleOverlayController.cancelNotification(this)
             return
         }
 
-        // 4. Returning to Home/Launcher closes the foreground app session immediately
+        // 4. Returning to Home/Launcher closes the foreground app session and clears pill + notification immediately
         if (pkg in cachedLauncherPackages) {
             closeActiveSession(now)
             stopTickJob()
-            serviceScope.launch {
-                ctrl?.evaluateObservedPackage(null, forceCaptureHidden = false)
-            }
+            launchClearOverlay()
             return
         }
 
@@ -203,8 +225,39 @@ class RewindAccessibilityService : AccessibilityService() {
             startNewSession(pkg, now)
         }
 
-        serviceScope.launch {
+        launchOverlayEval(pkg)
+    }
+
+    private fun launchOverlayEval(pkg: String) {
+        overlayEvalJob?.cancel()
+        overlayEvalJob = serviceScope.launch {
             evaluatePackageOverlay(pkg)
+        }
+    }
+
+    private fun launchClearOverlay() {
+        overlayEvalJob?.cancel()
+        overlayEvalJob = serviceScope.launch {
+            controller?.evaluateObservedPackage(null, forceCaptureHidden = false, allowTransientGrace = false)
+        }
+    }
+
+    private fun probeForegroundFallbackAndSync() {
+        val container = (application as? RewindApplication)?.container ?: return
+        val repo = container.repository
+        overlayEvalJob?.cancel()
+        overlayEvalJob = serviceScope.launch {
+            val fg = withContext(Dispatchers.IO) {
+                val ctrl = controller
+                repo.getForegroundPackage(ctrl?.currentPrefs?.demoModeEnabled == true)
+            }
+            // Only seed if Accessibility hasn't already received a direct foreground event while probing
+            if (activePackage == null && !fg.isNullOrBlank() && fg !in cachedLauncherPackages && isDeviceAwakeAndUnlocked()) {
+                startNewSession(fg, System.currentTimeMillis())
+                evaluatePackageOverlay(fg)
+            } else if (activePackage == null) {
+                controller?.evaluateObservedPackage(null, forceCaptureHidden = false, allowTransientGrace = false)
+            }
         }
     }
 
@@ -216,11 +269,8 @@ class RewindAccessibilityService : AccessibilityService() {
 
         val app = application as? RewindApplication ?: return
         val repo = app.container.repository
-        val limitMin = repo.liveSessionTracker.activeSessionFlow.value.let {
-            controller?.allAppsByPackage?.get(pkg)?.dailyLimitMinutes ?: 0
-        }
+        val limitMin = controller?.allAppsByPackage?.get(pkg)?.dailyLimitMinutes ?: 0
 
-        // Immediately publish session start on StateFlow with 0 base, then hydrate exact Room ms
         repo.liveSessionTracker.startSession(
             packageName = pkg,
             appName = appName,
@@ -270,7 +320,7 @@ class RewindAccessibilityService : AccessibilityService() {
 
     private suspend fun evaluatePackageOverlay(pkg: String) {
         val ctrl = controller ?: return
-        ctrl.evaluateObservedPackage(pkg, forceCaptureHidden = false)
+        ctrl.evaluateObservedPackage(pkg, forceCaptureHidden = false, allowTransientGrace = false)
         if (ctrl.hasActiveApp() || (ctrl.hasEnabledTimeHolders() && isDeviceAwakeAndUnlocked() && pkg != packageName)) {
             ensureTickJobRunning()
         } else {
@@ -281,7 +331,6 @@ class RewindAccessibilityService : AccessibilityService() {
     private fun ensureTickJobRunning() {
         if (activeTickJob?.isActive == true) return
         activeTickJob = serviceScope.launch {
-            var boundaryCheckTick = 0
             while (isActive) {
                 delay(800L)
                 val ctrl = controller ?: break
@@ -291,16 +340,18 @@ class RewindAccessibilityService : AccessibilityService() {
                     break
                 }
                 val currentPkg = activePackage
-                val watchHolders = ctrl.hasEnabledTimeHolders() && !currentPkg.isNullOrBlank() && currentPkg != packageName
+                if (currentPkg == null || currentPkg in cachedLauncherPackages) {
+                    ctrl.evaluateObservedPackage(null, forceCaptureHidden = false, allowTransientGrace = false)
+                    break
+                }
+                val watchHolders = ctrl.hasEnabledTimeHolders() && currentPkg != packageName
                 if (!ctrl.hasActiveApp() && !watchHolders) break
 
                 if (ctrl.hasActiveApp()) {
                     ctrl.refreshActiveTick()
                 }
-                boundaryCheckTick++
-                if (watchHolders && (ctrl.isBlockingApp() || boundaryCheckTick >= 3)) {
-                    boundaryCheckTick = 0
-                    ctrl.evaluateObservedPackage(currentPkg, forceCaptureHidden = false)
+                if (watchHolders) {
+                    ctrl.evaluateObservedPackage(currentPkg, forceCaptureHidden = false, allowTransientGrace = false)
                 }
             }
         }
@@ -384,6 +435,7 @@ class RewindAccessibilityService : AccessibilityService() {
     }
 
     override fun onInterrupt() {
+        overlayEvalJob?.cancel()
         closeActiveSession(System.currentTimeMillis())
         stopTickJob()
         controller?.clearActiveSession(hideImmediately = true)
@@ -392,6 +444,7 @@ class RewindAccessibilityService : AccessibilityService() {
 
     override fun onUnbind(intent: Intent?): Boolean {
         isConnected = false
+        overlayEvalJob?.cancel()
         closeActiveSession(System.currentTimeMillis())
         (application as? RewindApplication)?.container?.liveSessionTracker
             ?.setAccessibilityTracking(false)
@@ -405,6 +458,7 @@ class RewindAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         isConnected = false
+        overlayEvalJob?.cancel()
         closeActiveSession(System.currentTimeMillis())
         (application as? RewindApplication)?.container?.liveSessionTracker
             ?.setAccessibilityTracking(false)

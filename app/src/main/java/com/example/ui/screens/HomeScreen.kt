@@ -12,6 +12,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -39,6 +40,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -212,6 +214,7 @@ fun HomeScreen(
                                     modifier = Modifier
                                         .clip(CircleShape)
                                         .background(c.productiveBg)
+                                        .border(0.75.dp, c.productive.copy(alpha = 0.28f), CircleShape)
                                         .padding(horizontal = 7.dp, vertical = 2.dp)
                                 ) {
                                     Text(
@@ -463,9 +466,10 @@ fun HomeScreen(
                         style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
                         color = c.accentTeal,
                         modifier = Modifier
+                            .minimumInteractiveComponentSize()
                             .clip(CircleShape)
                             .bouncyClickable(pressedScale = 0.93f, onClick = onManageApps)
-                            .padding(horizontal = 8.dp, vertical = 6.dp)
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
                     )
                 }
                 Spacer(Modifier.height(6.dp))

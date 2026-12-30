@@ -93,6 +93,32 @@ class ExampleUnitTest {
 
         // Never block REWIND itself
         assertNull(TimeHolderEvaluator.findActiveMatch(rules, "com.aistudio.rewind", wastedApp, "com.aistudio.rewind", 1, 10 * 60 + 30))
+
+        // Unseen app (appMeta == null) still matches ALL_WASTED via inferredCategory fallback
+        val unseenWasted = TimeHolderEvaluator.findActiveMatch(
+            rules = rules,
+            packageName = "com.zhiliaoapp.musically",
+            appMeta = null,
+            selfPackageName = "com.aistudio.rewind",
+            dayIndexSun0 = 1,
+            minuteOfDay = 10 * 60 + 30,
+            inferredCategory = AppCategory.WASTED
+        )
+        assertNotNull(unseenWasted)
+        assertEquals("Morning Focus", unseenWasted?.rule?.label)
+
+        // Unseen neutral app does NOT match ALL_WASTED
+        assertNull(
+            TimeHolderEvaluator.findActiveMatch(
+                rules = rules,
+                packageName = "com.android.calculator2",
+                appMeta = null,
+                selfPackageName = "com.aistudio.rewind",
+                dayIndexSun0 = 1,
+                minuteOfDay = 10 * 60 + 30,
+                inferredCategory = AppCategory.NEUTRAL
+            )
+        )
     }
 
     @Test

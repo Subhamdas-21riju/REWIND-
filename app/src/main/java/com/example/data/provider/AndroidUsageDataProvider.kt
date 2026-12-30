@@ -428,13 +428,17 @@ class AndroidUsageDataProvider(
             lastKnownForegroundPkg = latestPkg
             lastKnownForegroundClass = latestClass
         } else if (isColdStart && lastKnownForegroundPkg == null) {
+            val launcherPkgs = loadLauncherPackages(context.packageManager)
             val stats = runCatching {
                 usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, now - 7_200_000L, now)
             }.getOrNull()
             val recent = stats
                 ?.filter {
                     val pkg = it.packageName
-                    !pkg.isNullOrBlank() && !isTransientSystemOverlay(pkg) && it.lastTimeUsed >= now - 3_600_000L
+                    !pkg.isNullOrBlank() &&
+                        pkg !in launcherPkgs &&
+                        !isTransientSystemOverlay(pkg) &&
+                        it.lastTimeUsed >= now - 3_600_000L
                 }
                 ?.maxByOrNull { it.lastTimeUsed }
             lastKnownForegroundPkg = recent?.packageName
@@ -656,7 +660,7 @@ class AndroidUsageDataProvider(
         return map
     }
 
-    private fun inferCategory(packageName: String): AppCategory {
+    fun inferCategory(packageName: String): AppCategory {
         val lower = packageName.lowercase()
         if (knownWastedKeywords.any { lower.contains(it) }) return AppCategory.WASTED
         if (knownProductiveKeywords.any { lower.contains(it) }) return AppCategory.PRODUCTIVE

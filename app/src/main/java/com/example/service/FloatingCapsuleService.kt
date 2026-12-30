@@ -191,7 +191,7 @@ class FloatingCapsuleService : Service() {
         val fg = withContext(Dispatchers.IO) {
             repo.getForegroundPackage(ctrl.currentPrefs.demoModeEnabled)
         }
-        ctrl.evaluateObservedPackage(fg, forceCaptureHidden = false)
+        ctrl.evaluateObservedPackage(fg, forceCaptureHidden = false, allowTransientGrace = true)
         if (!ctrl.hasActiveApp()) {
             demoteNotification()
         }

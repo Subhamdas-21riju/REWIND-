@@ -216,6 +216,7 @@ class MainActivity : ComponentActivity() {
                                             onSaveTimeHolder = viewModel::saveTimeHolder,
                                             onToggleTimeHolder = viewModel::toggleTimeHolder,
                                             onDeleteTimeHolder = viewModel::deleteTimeHolder,
+                                            onRefreshPermissions = viewModel::refreshPermissions,
                                             topContentPadding = topContentPadding,
                                             listState = appsListState
                                         )

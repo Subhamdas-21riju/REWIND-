@@ -70,8 +70,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -109,6 +111,7 @@ import com.example.ui.theme.CapsuleGreen
 import com.example.ui.theme.RewindTheme
 import com.example.util.DateUtil
 import com.example.util.PermissionHelper
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -153,6 +156,15 @@ fun SettingsScreen(
 
     val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         onRefreshPermissions()
+    }
+
+    var minuteTick by remember { mutableLongStateOf(System.currentTimeMillis() / 60_000L) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(15_000L)
+            val nowMin = System.currentTimeMillis() / 60_000L
+            if (nowMin != minuteTick) minuteTick = nowMin
+        }
     }
 
     // SAF Export JSON
@@ -241,14 +253,14 @@ fun SettingsScreen(
                                 modifier = Modifier.size(20.dp)
                             )
                         }
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
                             Text(
                                 text = "Pop Timer Pill",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = c.textPrimary
                             )
                             Text(
-                                text = "Appears only when an enabled app is open",
+                                text = "Pill & alert show only while an enabled app is open",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = c.textSecondary
                             )
@@ -256,7 +268,12 @@ fun SettingsScreen(
                     }
                     Switch(
                         checked = prefs.capsuleEnabled,
-                        onCheckedChange = onToggleCapsule,
+                        onCheckedChange = { checked ->
+                            onToggleCapsule(checked)
+                            if (checked && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !state.permissions.notificationsGranted) {
+                                notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            }
+                        },
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
                             checkedTrackColor = c.accentTeal
@@ -458,6 +475,16 @@ fun SettingsScreen(
                 ) {
                     PermissionHelper.launchSafely(context, PermissionHelper.accessibilitySettingsIntent(context))
                 }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !state.permissions.notificationsGranted) {
+                    Spacer(Modifier.height(8.dp))
+                    PermissionBadgeRow(
+                        title = "Allow Pill Notification",
+                        subtitle = "Appears when enabled app opens; clears on close",
+                        granted = false
+                    ) {
+                        notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                }
             }
             }
         }
@@ -465,7 +492,7 @@ fun SettingsScreen(
         // Time Holders Summary Shortcut
         item(key = "settings_time_holders") {
             StaggeredEntrance(1) {
-                val activeHoldCount = remember(state.timeHolders) {
+                val activeHoldCount = remember(state.timeHolders, minuteTick) {
                     state.timeHolders.count { com.example.domain.TimeHolderEvaluator.isRuleActiveAt(it) }
                 }
                 val enabledCount = state.timeHolders.count { it.enabled }
@@ -744,8 +771,8 @@ fun SettingsScreen(
                 }
                 Spacer(Modifier.height(8.dp))
                 PermissionBadgeRow(
-                    title = "Notifications (Optional)",
-                    subtitle = "Used only when showing live timer capsule alerts",
+                    title = "Pop Timer Pill Notifications",
+                    subtitle = "Appears while enabled app is open; clears on close",
                     granted = state.permissions.notificationsGranted
                 ) {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -1055,7 +1082,7 @@ private fun PopTimerPillPreview(
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
             .background(c.surfaceMuted)
-            .border(1.dp, c.border, RoundedCornerShape(18.dp))
+            .border(0.85.dp, c.border, RoundedCornerShape(18.dp))
             .padding(vertical = 16.dp, horizontal = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -1206,6 +1233,7 @@ private fun PermissionBadgeRow(
             .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(14.dp))
             .background(c.surfaceMuted)
+            .border(0.85.dp, c.border, RoundedCornerShape(14.dp))
             .bouncyClickable(onClick = onOpen)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.SpaceBetween,

@@ -187,7 +187,7 @@ fun AnalyticsScreen(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(26.dp))
                     .background(Brush.linearGradient(listOf(Color(0xFF14161B), Color(0xFF1E222A))))
-                    .border(1.dp, Color(0x26FFFFFF), RoundedCornerShape(26.dp))
+                    .border(0.85.dp, Color(0x2EFFFFFF), RoundedCornerShape(26.dp))
                     .padding(18.dp)
             ) {
                 Row(
@@ -422,7 +422,7 @@ fun AnalyticsScreen(
                         .fillMaxWidth()
                         .clip(rowShape)
                         .background(c.surfaceGlass)
-                        .border(1.dp, c.border, rowShape)
+                        .border(0.85.dp, c.border, rowShape)
                         .tactileRowClickable { onOpenAppDetail(entry.app.packageName) }
                         .padding(vertical = 11.dp, horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -447,7 +447,7 @@ fun AnalyticsScreen(
                             .fillMaxWidth()
                             .clip(CircleShape)
                             .background(c.surfaceMuted)
-                            .border(1.dp, c.border, CircleShape)
+                            .border(0.85.dp, c.border, CircleShape)
                             .bouncyClickable(pressedScale = 0.96f, onClick = onNavigateToApps)
                             .padding(vertical = 12.dp, horizontal = 16.dp)
                             .testTag("analytics_breakdown_view_all"),
@@ -487,6 +487,7 @@ private fun RegretStatCell(label: String, value: String, modifier: Modifier = Mo
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))
             .background(Color.White.copy(alpha = 0.08f))
+            .border(0.75.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(14.dp))
             .padding(horizontal = 12.dp, vertical = 10.dp)
     ) {
         Text(label, style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.62f))

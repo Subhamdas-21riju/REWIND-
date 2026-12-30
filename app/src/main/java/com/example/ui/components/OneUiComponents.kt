@@ -352,7 +352,7 @@ fun OneUiCard(
                 .then(shadowMod)
                 .clip(shape)
                 .background(containerColor)
-                .border(1.dp, c.border, shape)
+                .border(0.85.dp, c.border, shape)
                 .clickable(
                     interactionSource = interactionSource,
                     indication = androidx.compose.material3.ripple(),
@@ -371,7 +371,7 @@ fun OneUiCard(
                 .then(shadowMod)
                 .clip(shape)
                 .background(containerColor)
-                .border(1.dp, c.border, shape)
+                .border(0.85.dp, c.border, shape)
                 .padding(padding),
             content = content
         )
@@ -1033,21 +1033,22 @@ fun RoastBannerCard(
             .fillMaxWidth()
             .clip(shape)
             .background(c.wastedBg)
-            .border(1.dp, c.wasted.copy(alpha = 0.26f), shape)
-            .padding(horizontal = 15.dp, vertical = 14.dp)
+            .border(0.85.dp, c.wasted.copy(alpha = 0.24f), shape)
+            .padding(horizontal = 16.dp, vertical = 14.dp)
     ) {
         Box(
             modifier = Modifier
                 .clip(CircleShape)
-                .background(c.wasted.copy(alpha = 0.14f))
+                .background(c.wasted.copy(alpha = 0.12f))
+                .border(0.75.dp, c.wasted.copy(alpha = 0.22f), CircleShape)
                 .padding(horizontal = 9.dp, vertical = 3.dp)
         ) {
             Text(
                 text = roast.appName.uppercase(),
                 style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 10.sp,
+                    fontSize = 9.5.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = 0.7.sp
+                    letterSpacing = 0.9.sp
                 ),
                 color = c.wasted,
                 maxLines = 1,

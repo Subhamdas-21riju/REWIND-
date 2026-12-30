@@ -31,6 +31,7 @@ import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.app.NotificationCompat
 import com.example.MainActivity
@@ -45,6 +46,7 @@ import com.example.data.model.TimeHolderRule
 import com.example.data.model.UserPreferences
 import com.example.domain.ActiveTimeHolderMatch
 import com.example.domain.DurationFormatter
+import com.example.domain.TimeHolderDays
 import com.example.domain.TimeHolderEvaluator
 import com.example.domain.UsageAggregator
 import com.example.util.DateUtil
@@ -73,15 +75,21 @@ class CapsuleOverlayController(
     private var layoutParams: WindowManager.LayoutParams? = null
     private var dotView: View? = null
     private var timerView: TextView? = null
+    private var isPillAttachedToWm = false
 
-    // Full-screen Time Holder blocking shield overlay
+    // Full-screen Time Holder blocking shield overlay (attached only while actively blocking)
     private var shieldView: FrameLayout? = null
+    private var shieldCardView: LinearLayout? = null
     private var shieldLayoutParams: WindowManager.LayoutParams? = null
     private var shieldRuleBadgeView: TextView? = null
     private var shieldTitleView: TextView? = null
     private var shieldWindowView: TextView? = null
     private var shieldUnlockView: TextView? = null
+    private var shieldHomeBtn: TextView? = null
+    private var shieldManageBtn: TextView? = null
     private var isShieldVisible = false
+    private var isShieldAttachedToWm = false
+    private var lastShieldThemeSig: String? = null
 
     var pinnedApps: List<AppMeta> = emptyList()
         private set
@@ -107,6 +115,10 @@ class CapsuleOverlayController(
     private var suppressedPackage: String? = null
     private var captureHideUntilElapsedMs: Long = 0L
 
+    // Prevent shield flicker while transitioning to Home or REWIND after tapping exit
+    private var homeExitCooldownPkg: String? = null
+    private var homeExitCooldownUntilElapsedMs: Long = 0L
+
     private val elapsedExtraSeconds = mutableMapOf<String, Long>()
     private val liveSyncedTodaySeconds = mutableMapOf<String, Long>()
     private val liveSyncedAtElapsedMs = mutableMapOf<String, Long>()
@@ -121,17 +133,9 @@ class CapsuleOverlayController(
     private var displayListenerRegistered = false
 
     private val displayListener = object : DisplayManager.DisplayListener {
-        override fun onDisplayAdded(displayId: Int) {
-            onAutoHideConditionChanged()
-        }
-
-        override fun onDisplayChanged(displayId: Int) {
-            onAutoHideConditionChanged()
-        }
-
-        override fun onDisplayRemoved(displayId: Int) {
-            onAutoHideConditionChanged()
-        }
+        override fun onDisplayAdded(displayId: Int) = onAutoHideConditionChanged()
+        override fun onDisplayChanged(displayId: Int) = onAutoHideConditionChanged()
+        override fun onDisplayRemoved(displayId: Int) = onAutoHideConditionChanged()
     }
 
     private val screenReceiver = object : BroadcastReceiver() {
@@ -141,6 +145,7 @@ class CapsuleOverlayController(
                     isScreenInteractive = false
                     suppressedPackage = null
                     captureHideUntilElapsedMs = 0L
+                    clearHomeExitCooldown()
                     hideShieldImmediately()
                     clearActiveSession(hideImmediately = true)
                     (context.applicationContext as? RewindApplication)?.container?.repository?.resetForegroundTracking()
@@ -157,8 +162,11 @@ class CapsuleOverlayController(
     }
 
     var onStateUpdatedCallback: (() -> Unit)? = null
+    var onRequestHome: (() -> Boolean)? = null
+    var onShieldExitRequested: (() -> Unit)? = null
 
     fun attach() {
+        windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
         isScreenInteractive = checkDeviceUnlockedAndAwake()
         registerScreenReceiver()
         registerDisplayWatcher()
@@ -166,7 +174,7 @@ class CapsuleOverlayController(
             createOverlay()
         }
         if (shieldView == null) {
-            createShieldOverlay()
+            buildShieldViews()
         }
         observeState()
     }
@@ -174,6 +182,7 @@ class CapsuleOverlayController(
     fun detach() {
         observerJob?.cancel()
         observerJob = null
+        clearHomeExitCooldown()
         hideShieldImmediately()
         clearActiveSession(hideImmediately = true)
         if (displayListenerRegistered) {
@@ -184,32 +193,42 @@ class CapsuleOverlayController(
             runCatching { context.unregisterReceiver(screenReceiver) }
             screenReceiverRegistered = false
         }
-        rootView?.let { runCatching { windowManager?.removeView(it) } }
+        if (isPillAttachedToWm) {
+            rootView?.let { runCatching { windowManager?.removeViewImmediate(it) } }
+            isPillAttachedToWm = false
+        }
         rootView = null
         layoutParams = null
         dotView = null
         timerView = null
 
-        shieldView?.let { runCatching { windowManager?.removeView(it) } }
         shieldView = null
+        shieldCardView = null
         shieldLayoutParams = null
         shieldRuleBadgeView = null
         shieldTitleView = null
         shieldWindowView = null
         shieldUnlockView = null
+        shieldHomeBtn = null
+        shieldManageBtn = null
+        lastShieldThemeSig = null
     }
 
     fun onConfigurationChanged() {
         applyVisualPreferences(forceCorner = false)
+        clampPillIntoScreenBounds()
         refreshDisplay()
         onAutoHideConditionChanged()
+        if (isShieldVisible) {
+            applyShieldTheme()
+        }
     }
 
     fun hasActiveApp(): Boolean = activeApp != null
 
     fun hasEnabledTimeHolders(): Boolean = timeHolders.any { it.enabled }
 
-    fun isBlockingApp(): Boolean = activeBlockMatch != null
+    fun isBlockingApp(): Boolean = activeBlockMatch != null || isShieldVisible
 
     fun shouldKeepWatcherActive(): Boolean =
         (currentPrefs.capsuleEnabled && pinnedApps.isNotEmpty()) || hasEnabledTimeHolders()
@@ -228,12 +247,17 @@ class CapsuleOverlayController(
         }
     }
 
-    suspend fun evaluateObservedPackage(fg: String?, forceCaptureHidden: Boolean = false) {
+    suspend fun evaluateObservedPackage(
+        fg: String?,
+        forceCaptureHidden: Boolean = false,
+        allowTransientGrace: Boolean = !useAccessibilityOverlay
+    ) {
         val repo = (context.applicationContext as? RewindApplication)?.container?.repository ?: return
         val awakeAndUnlocked = checkDeviceUnlockedAndAwake()
         isScreenInteractive = awakeAndUnlocked
         if (!awakeAndUnlocked) {
             suppressedPackage = null
+            clearHomeExitCooldown()
             hideShieldImmediately()
             clearActiveSession(hideImmediately = true)
             return
@@ -241,25 +265,38 @@ class CapsuleOverlayController(
 
         val nowElapsed = SystemClock.elapsedRealtime()
         if (forceCaptureHidden) {
-            captureHideUntilElapsedMs = nowElapsed + 2_500L
+            captureHideUntilElapsedMs = nowElapsed + 2_200L
         } else if (fg != null && captureHideUntilElapsedMs > 0L && nowElapsed >= captureHideUntilElapsedMs) {
             captureHideUntilElapsedMs = 0L
         }
 
-        // 1. Check Time Holders enforcement first (blocks access during scheduled curfew/focus windows)
-        val matchedHold = if (fg != null && hasEnabledTimeHolders()) {
+        // Switching to Home or another package clears any prior Home-exit shield cooldown immediately
+        // so tapping the held app again right away triggers the shield with zero delay.
+        if (fg != homeExitCooldownPkg) {
+            clearHomeExitCooldown()
+        }
+
+        // 1. Check Time Holders enforcement first (blocks access during scheduled windows)
+        val inExitCooldown = fg != null &&
+            fg == homeExitCooldownPkg &&
+            nowElapsed < homeExitCooldownUntilElapsedMs
+
+        val matchedHold = if (fg != null && !inExitCooldown && hasEnabledTimeHolders()) {
+            val meta = allAppsByPackage[fg]
+            val fallbackCategory = if (meta == null) repo.inferCategory(fg) else null
             TimeHolderEvaluator.findActiveMatch(
                 rules = timeHolders,
                 packageName = fg,
-                appMeta = allAppsByPackage[fg],
-                selfPackageName = context.packageName
+                appMeta = meta,
+                selfPackageName = context.packageName,
+                inferredCategory = fallbackCategory
             )
         } else {
             null
         }
 
         if (matchedHold != null && fg != null) {
-            val appDisplayName = allAppsByPackage[fg]?.appName ?: fg
+            val appDisplayName = allAppsByPackage[fg]?.appName ?: resolveLabelQuick(fg)
             clearActiveSession(hideImmediately = true)
             showShield(appDisplayName, fg, matchedHold)
             return
@@ -288,14 +325,15 @@ class CapsuleOverlayController(
 
         if (matchedApp == null) {
             suppressedPackage = null
-            if (isCaptureForceHidden(nowElapsed) || shouldAutoHideOverlay()) {
+            if (isCaptureForceHidden(nowElapsed)) {
                 hidePillImmediately()
                 return
             }
-            val shouldKeepTransient = activeTrackedPackage != null &&
-                (nowElapsed - lastMatchedForegroundMs) < 1_600L
+            val shouldKeepTransient = allowTransientGrace &&
+                activeTrackedPackage != null &&
+                (nowElapsed - lastMatchedForegroundMs) < 1_400L
             if (shouldKeepTransient) {
-                refreshDisplay()
+                if (shouldAutoHideOverlay()) hidePillImmediately() else refreshDisplay()
             } else {
                 clearActiveSession(hideImmediately = true)
             }
@@ -346,8 +384,6 @@ class CapsuleOverlayController(
                     elapsedExtraSeconds[matchedApp.packageName] = 0L
                     lastTickElapsedMs = syncedAt
                 } else if (!demoMode && liveSec > currentShownTotal) {
-                    // Only snap forward when UsageEvents caught up past our monotonic local counter;
-                    // never reset elapsedExtraSeconds backwards when UsageEvents lags behind.
                     liveSyncedTodaySeconds[matchedApp.packageName] = liveSec
                     elapsedExtraSeconds[matchedApp.packageName] = 0L
                     lastTickElapsedMs = syncedAt
@@ -376,7 +412,7 @@ class CapsuleOverlayController(
             notifyActiveAppIfNeeded(matchedApp)
             if (autoHidden) {
                 hidePillImmediately()
-            } else if (!isPillVisible) {
+            } else if (!isPillVisible || rootView?.visibility != View.VISIBLE) {
                 showPillAnimated()
             }
         }
@@ -385,6 +421,7 @@ class CapsuleOverlayController(
     fun refreshActiveTick() {
         if (!checkDeviceUnlockedAndAwake()) {
             isScreenInteractive = false
+            clearHomeExitCooldown()
             hideShieldImmediately()
             clearActiveSession(hideImmediately = true)
             return
@@ -400,7 +437,7 @@ class CapsuleOverlayController(
         refreshDisplay()
         if (isCaptureForceHidden(nowElapsed) || shouldAutoHideOverlay()) {
             hidePillImmediately()
-        } else if (!isPillVisible && suppressedPackage != active.packageName) {
+        } else if ((!isPillVisible || rootView?.visibility != View.VISIBLE) && suppressedPackage != active.packageName) {
             showPillAnimated()
         }
     }
@@ -412,7 +449,13 @@ class CapsuleOverlayController(
         return false
     }
 
+    private fun clearHomeExitCooldown() {
+        homeExitCooldownPkg = null
+        homeExitCooldownUntilElapsedMs = 0L
+    }
+
     fun clearActiveSession(hideImmediately: Boolean) {
+        val hadActiveOrNotif = activeTrackedPackage != null || activeApp != null || lastNotifiedPkg != null
         activeTrackedPackage = null
         activeApp = null
         sessionStartElapsedMs = 0L
@@ -421,15 +464,16 @@ class CapsuleOverlayController(
         if (hideImmediately) {
             hidePillImmediately()
         }
-        if (lastNotifiedPkg != null) {
-            lastNotifiedPkg = null
+        lastNotifiedPkg = null
+        if (hadActiveOrNotif) {
             onClearNotification()
         } else {
-            onClearNotification()
+            cancelNotification(context)
         }
     }
 
     private fun notifyActiveAppIfNeeded(app: AppMeta) {
+        if (isShieldVisible) return
         if (lastNotifiedPkg == app.packageName) return
         lastNotifiedPkg = app.packageName
         onActiveNotification(app, buildActiveNotification(context, app, buildHidePendingIntent()))
@@ -481,6 +525,7 @@ class CapsuleOverlayController(
                 currentPrefs = prefs
 
                 if (!shouldKeepWatcherActive()) {
+                    clearHomeExitCooldown()
                     hideShieldImmediately()
                     clearActiveSession(hideImmediately = true)
                     onDisabledOrStopped()
@@ -546,10 +591,24 @@ class CapsuleOverlayController(
         }
     }
 
+    private fun screenSizePx(): Pair<Int, Int> {
+        val wm = windowManager ?: (context.getSystemService(Context.WINDOW_SERVICE) as WindowManager)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val bounds = runCatching { wm.currentWindowMetrics.bounds }.getOrNull()
+            if (bounds != null && bounds.width() > 0 && bounds.height() > 0) {
+                return bounds.width() to bounds.height()
+            }
+        }
+        val dm = context.resources.displayMetrics
+        return dm.widthPixels.coerceAtLeast(320) to dm.heightPixels.coerceAtLeast(480)
+    }
+
     @SuppressLint("ClickableViewAccessibility")
     private fun createOverlay() {
-        windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        val dm = context.resources.displayMetrics
+        val wm = windowManager ?: (context.getSystemService(Context.WINDOW_SERVICE) as WindowManager).also {
+            windowManager = it
+        }
+        val (screenW, _) = screenSizePx()
         val marginPx = dp(12)
         val baseFlags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
             WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
@@ -561,8 +620,8 @@ class CapsuleOverlayController(
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = dm.widthPixels - dp(96) - marginPx
-            y = dp(200)
+            x = (screenW - dp(96) - marginPx).coerceAtLeast(marginPx)
+            y = dp(120)
         }
         layoutParams = lp
 
@@ -570,9 +629,9 @@ class CapsuleOverlayController(
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             visibility = View.GONE
-            background = createPillBackground(dark = isDarkTheme(), amoled = isAmoledTheme(), alpha = 236)
-            setPadding(dp(12), dp(6), dp(12), dp(6))
-            elevation = dp(6).toFloat()
+            background = createPillBackground(dark = isDarkTheme(), amoled = isAmoledTheme(), alpha = 240)
+            setPadding(dp(13), dp(7), dp(13), dp(7))
+            elevation = dp(8).toFloat()
         }
 
         val dot = View(context).apply {
@@ -581,7 +640,7 @@ class CapsuleOverlayController(
             }
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#0F9D76"))
+                setColor(Color.parseColor("#0D9468"))
             }
         }
         dotView = dot
@@ -607,6 +666,7 @@ class CapsuleOverlayController(
 
         container.setOnTouchListener { _, ev ->
             val currentLp = layoutParams ?: return@setOnTouchListener false
+            val (curW, curH) = screenSizePx()
             when (ev.action) {
                 MotionEvent.ACTION_DOWN -> {
                     downX = ev.rawX
@@ -621,15 +681,13 @@ class CapsuleOverlayController(
                     val dy = (ev.rawY - downY).toInt()
                     if (abs(dx) > dp(4) || abs(dy) > dp(4)) moved = true
                     if (moved) {
-                        currentLp.x = (origX + dx).coerceIn(
-                            dp(6),
-                            dm.widthPixels - container.width.coerceAtLeast(dp(72)) - dp(6)
-                        )
-                        currentLp.y = (origY + dy).coerceIn(
-                            dp(24),
-                            dm.heightPixels - container.height.coerceAtLeast(dp(36)) - dp(40)
-                        )
-                        runCatching { windowManager?.updateViewLayout(container, currentLp) }
+                        val w = container.width.coerceAtLeast(dp(72))
+                        val h = container.height.coerceAtLeast(dp(36))
+                        currentLp.x = (origX + dx).coerceIn(dp(6), (curW - w - dp(6)).coerceAtLeast(dp(6)))
+                        currentLp.y = (origY + dy).coerceIn(dp(28), (curH - h - dp(44)).coerceAtLeast(dp(28)))
+                        if (isPillAttachedToWm) {
+                            runCatching { wm.updateViewLayout(container, currentLp) }
+                        }
                     }
                     true
                 }
@@ -644,82 +702,96 @@ class CapsuleOverlayController(
         }
 
         rootView = container
-        runCatching { windowManager?.addView(container, lp) }.onFailure {
-            if (useAccessibilityOverlay && overlayWindowType != WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY) {
-                lp.type = WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
-                runCatching { windowManager?.addView(container, lp) }
+        attachPillToWindowManager()
+    }
+
+    private fun attachPillToWindowManager() {
+        val container = rootView ?: return
+        val lp = layoutParams ?: return
+        val wm = windowManager ?: return
+        if (isPillAttachedToWm) return
+        val attached = runCatching { wm.addView(container, lp) }.isSuccess
+        if (attached) {
+            isPillAttachedToWm = true
+        } else if (useAccessibilityOverlay && lp.type != WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY) {
+            lp.type = WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+            if (runCatching { wm.addView(container, lp) }.isSuccess) {
+                isPillAttachedToWm = true
             }
         }
     }
 
-    private fun createShieldOverlay() {
-        val wm = windowManager ?: (context.getSystemService(Context.WINDOW_SERVICE) as WindowManager).also {
-            windowManager = it
-        }
+    private fun buildShieldViews() {
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
             overlayWindowType,
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.CENTER
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
         }
         shieldLayoutParams = lp
 
         val backdrop = FrameLayout(context).apply {
-            visibility = View.GONE
             isClickable = true
             isFocusable = true
             isFocusableInTouchMode = true
-            setBackgroundColor(Color.argb(244, 10, 13, 18))
-            setPadding(dp(22), dp(32), dp(22), dp(32))
+            setPadding(dp(20), dp(36), dp(20), dp(36))
             setOnKeyListener { _, keyCode, event ->
-                if (keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP) {
+                if ((keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_ESCAPE) &&
+                    event.action == KeyEvent.ACTION_UP
+                ) {
                     navigateToHome()
                     true
                 } else false
             }
         }
 
+        val scrollWrapper = ScrollView(context).apply {
+            isVerticalScrollBarEnabled = false
+            isFillViewport = true
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        }
+
+        val centerBox = FrameLayout(context).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(28).toFloat()
-                setColor(Color.parseColor("#161B24"))
-                setStroke(dp(1), Color.argb(56, 255, 255, 255))
-            }
-            setPadding(dp(24), dp(28), dp(24), dp(24))
-            elevation = dp(16).toFloat()
+            setPadding(dp(26), dp(28), dp(26), dp(24))
+            elevation = dp(18).toFloat()
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.CENTER
             )
         }
+        shieldCardView = card
 
         val badge = TextView(context).apply {
-            text = "TIME HOLDER ACTIVE"
-            setTextColor(Color.parseColor("#FF6B8B"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            text = "TIME HOLDER · ACTIVE"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            letterSpacing = 0.08f
+            letterSpacing = 0.09f
             setPadding(dp(12), dp(6), dp(12), dp(6))
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(999).toFloat()
-                setColor(Color.argb(38, 244, 67, 105))
-                setStroke(dp(1), Color.argb(90, 244, 67, 105))
-            }
         }
         shieldRuleBadgeView = badge
 
         val title = TextView(context).apply {
             text = "App is held right now"
-            setTextColor(Color.parseColor("#F5F7FA"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             gravity = Gravity.CENTER
@@ -729,15 +801,13 @@ class CapsuleOverlayController(
 
         val windowText = TextView(context).apply {
             text = "Focus block · 9:00 AM – 12:00 PM"
-            setTextColor(Color.parseColor("#B6C0CF"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             gravity = Gravity.CENTER
         }
         shieldWindowView = windowText
 
         val unlockText = TextView(context).apply {
             text = "Unlocks at 12:00 PM"
-            setTextColor(Color.parseColor("#2DD4BF"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             gravity = Gravity.CENTER
@@ -746,28 +816,23 @@ class CapsuleOverlayController(
         shieldUnlockView = unlockText
 
         val homeBtn = TextView(context).apply {
-            text = "Go to Home Screen"
+            text = "Return Home"
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             gravity = Gravity.CENTER
-            minHeight = dp(48)
-            setPadding(dp(22), dp(13), dp(22), dp(13))
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(999).toFloat()
-                setColor(Color.parseColor("#0D9488"))
-            }
+            minHeight = dp(50)
+            setPadding(dp(22), dp(14), dp(22), dp(14))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             )
             setOnClickListener { navigateToHome() }
         }
+        shieldHomeBtn = homeBtn
 
         val manageBtn = TextView(context).apply {
             text = "Manage Time Holders in REWIND"
-            setTextColor(Color.parseColor("#9BA7B8"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             gravity = Gravity.CENTER
@@ -781,6 +846,7 @@ class CapsuleOverlayController(
             }
             setOnClickListener { openRewindTimeHolders() }
         }
+        shieldManageBtn = manageBtn
 
         card.addView(badge)
         card.addView(title)
@@ -788,37 +854,114 @@ class CapsuleOverlayController(
         card.addView(unlockText)
         card.addView(homeBtn)
         card.addView(manageBtn)
-        backdrop.addView(card)
 
+        centerBox.addView(card)
+        scrollWrapper.addView(centerBox)
+        backdrop.addView(scrollWrapper)
         shieldView = backdrop
-        runCatching { wm.addView(backdrop, lp) }.onFailure {
-            if (useAccessibilityOverlay && overlayWindowType != WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY) {
-                lp.type = WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
-                runCatching { wm.addView(backdrop, lp) }
+        applyShieldTheme()
+    }
+
+    private fun applyShieldTheme() {
+        val dark = isDarkTheme()
+        val amoled = isAmoledTheme()
+        val sig = "$dark:$amoled"
+        if (sig == lastShieldThemeSig) return
+        lastShieldThemeSig = sig
+
+        val backdrop = shieldView ?: return
+        backdrop.setBackgroundColor(
+            when {
+                amoled -> Color.argb(248, 0, 0, 0)
+                dark -> Color.argb(242, 11, 12, 14)
+                else -> Color.argb(236, 240, 245, 252)
+            }
+        )
+
+        shieldCardView?.background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(28).toFloat()
+            setColor(
+                when {
+                    amoled -> Color.parseColor("#0B0C0F")
+                    dark -> Color.parseColor("#16181D")
+                    else -> Color.parseColor("#FFFFFF")
+                }
+            )
+            setStroke(
+                dp(1),
+                when {
+                    amoled -> Color.argb(42, 255, 255, 255)
+                    dark -> Color.argb(34, 255, 255, 255)
+                    else -> Color.argb(32, 13, 23, 38)
+                }
+            )
+        }
+
+        shieldRuleBadgeView?.apply {
+            setTextColor(Color.parseColor(if (dark) "#FB7185" else "#E11D48"))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(999).toFloat()
+                setColor(if (dark) Color.argb(40, 244, 67, 105) else Color.argb(24, 225, 29, 72))
+                setStroke(dp(1), if (dark) Color.argb(80, 244, 67, 105) else Color.argb(56, 225, 29, 72))
             }
         }
+
+        shieldTitleView?.setTextColor(Color.parseColor(if (dark) "#F4F4F5" else "#0D1726"))
+        shieldWindowView?.setTextColor(Color.parseColor(if (dark) "#A1A1AA" else "#4E5E75"))
+        shieldUnlockView?.setTextColor(Color.parseColor(if (dark) "#3B82F6" else "#0066E0"))
+        shieldHomeBtn?.background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(999).toFloat()
+            setColor(Color.parseColor(if (dark) "#2563EB" else "#0066E0"))
+        }
+        shieldManageBtn?.setTextColor(Color.parseColor(if (dark) "#A1A1AA" else "#4E5E75"))
     }
 
     private fun showShield(appName: String, pkg: String, match: ActiveTimeHolderMatch) {
+        if (shieldView == null) {
+            buildShieldViews()
+        }
         val view = shieldView ?: return
+        val lp = shieldLayoutParams ?: return
+        val wm = windowManager ?: return
+
+        applyShieldTheme()
         activeBlockMatch = match
         activeBlockedPkg = pkg
 
         shieldRuleBadgeView?.text = "${match.rule.label.uppercase()} · TIME HOLDER"
         shieldTitleView?.text = "$appName is held right now"
-        shieldWindowView?.text = "${match.windowFormatted} · ${com.example.domain.TimeHolderDays.formatDays(match.rule.daysMask)}"
+        shieldWindowView?.text = "${match.windowFormatted} · ${TimeHolderDays.formatDays(match.rule.daysMask)}"
         shieldUnlockView?.text = match.unlocksAtFormatted
 
-        if (!isShieldVisible || view.visibility != View.VISIBLE) {
-            isShieldVisible = true
-            view.alpha = 0f
+        if (!isShieldAttachedToWm) {
             view.visibility = View.VISIBLE
-            view.animate().cancel()
-            view.animate()
-                .alpha(1f)
-                .setDuration(160L)
-                .setInterpolator(DecelerateInterpolator(1.4f))
-                .start()
+            view.alpha = 0f
+            val added = runCatching { wm.addView(view, lp) }.isSuccess
+            if (!added && useAccessibilityOverlay && lp.type != WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY) {
+                lp.type = WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+                if (runCatching { wm.addView(view, lp) }.isSuccess) {
+                    isShieldAttachedToWm = true
+                }
+            } else if (added) {
+                isShieldAttachedToWm = true
+            }
+            if (isShieldAttachedToWm) {
+                isShieldVisible = true
+                view.animate().cancel()
+                view.animate()
+                    .alpha(1f)
+                    .setDuration(150L)
+                    .setInterpolator(DecelerateInterpolator(1.4f))
+                    .start()
+                view.requestFocus()
+            }
+        } else if (!isShieldVisible || view.visibility != View.VISIBLE) {
+            isShieldVisible = true
+            view.visibility = View.VISIBLE
+            view.alpha = 1f
             view.requestFocus()
         }
     }
@@ -826,46 +969,84 @@ class CapsuleOverlayController(
     private fun hideShieldImmediately() {
         activeBlockMatch = null
         activeBlockedPkg = null
-        val view = shieldView ?: return
         isShieldVisible = false
+        val view = shieldView ?: return
         view.animate().cancel()
-        if (view.visibility != View.GONE) {
-            view.visibility = View.GONE
+        if (isShieldAttachedToWm) {
+            runCatching { windowManager?.removeViewImmediate(view) }.onFailure {
+                runCatching { windowManager?.removeView(view) }
+            }
+            isShieldAttachedToWm = false
         }
+        view.visibility = View.GONE
     }
 
     private fun navigateToHome() {
+        val blockedPkg = activeBlockedPkg
+        homeExitCooldownPkg = blockedPkg
+        homeExitCooldownUntilElapsedMs = SystemClock.elapsedRealtime() + 900L
         hideShieldImmediately()
-        val homeIntent = Intent(Intent.ACTION_MAIN).apply {
-            addCategory(Intent.CATEGORY_HOME)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        onShieldExitRequested?.invoke()
+        val handledGlobally = onRequestHome?.invoke() == true
+        if (!handledGlobally) {
+            val homeIntent = Intent(Intent.ACTION_MAIN).apply {
+                addCategory(Intent.CATEGORY_HOME)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            runCatching { context.startActivity(homeIntent) }
         }
-        runCatching { context.startActivity(homeIntent) }
     }
 
     private fun openRewindTimeHolders() {
+        val blockedPkg = activeBlockedPkg
+        homeExitCooldownPkg = blockedPkg
+        homeExitCooldownUntilElapsedMs = SystemClock.elapsedRealtime() + 900L
         hideShieldImmediately()
+        onShieldExitRequested?.invoke()
         val openIntent = Intent(context, MainActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         }
         runCatching { context.startActivity(openIntent) }
     }
 
+    private fun resolveLabelQuick(pkg: String): String {
+        return runCatching {
+            val pm = context.packageManager
+            val info = pm.getApplicationInfo(pkg, 0)
+            pm.getApplicationLabel(info)?.toString()?.takeIf { it.isNotBlank() } ?: pkg
+        }.getOrDefault(pkg)
+    }
+
+    private fun clampPillIntoScreenBounds() {
+        val container = rootView ?: return
+        val lp = layoutParams ?: return
+        val (curW, curH) = screenSizePx()
+        val estW = container.width.takeIf { it > 0 } ?: dp(92)
+        val estH = container.height.takeIf { it > 0 } ?: dp(36)
+        lp.x = lp.x.coerceIn(dp(6), (curW - estW - dp(6)).coerceAtLeast(dp(6)))
+        lp.y = lp.y.coerceIn(dp(28), (curH - estH - dp(44)).coerceAtLeast(dp(28)))
+        if (isPillAttachedToWm) {
+            runCatching { windowManager?.updateViewLayout(container, lp) }
+        }
+    }
+
     private fun snapToNearestEdge(view: View, lp: WindowManager.LayoutParams) {
-        val dm = context.resources.displayMetrics
+        val (curW, _) = screenSizePx()
         val margin = dp(12)
-        val mid = dm.widthPixels / 2
+        val mid = curW / 2
         val targetX = if (lp.x + view.width / 2 < mid) {
             margin
         } else {
-            (dm.widthPixels - view.width - margin).coerceAtLeast(margin)
+            (curW - view.width - margin).coerceAtLeast(margin)
         }
         ValueAnimator.ofInt(lp.x, targetX).apply {
-            duration = 240L
+            duration = 220L
             interpolator = DecelerateInterpolator(1.6f)
             addUpdateListener { anim ->
                 lp.x = anim.animatedValue as Int
-                runCatching { windowManager?.updateViewLayout(view, lp) }
+                if (isPillAttachedToWm) {
+                    runCatching { windowManager?.updateViewLayout(view, lp) }
+                }
             }
             start()
         }
@@ -884,7 +1065,7 @@ class CapsuleOverlayController(
         lastVisualSignature = sig
 
         container.background = createPillBackground(dark = dark, amoled = amoled, alpha = alphaInt)
-        container.setPadding(dp(12), dp(6), dp(12), dp(6))
+        container.setPadding(dp(13), dp(7), dp(13), dp(7))
 
         val primaryTextColor = when {
             amoled -> Color.parseColor("#FFFFFF")
@@ -905,16 +1086,28 @@ class CapsuleOverlayController(
         if (flagsChanged) lp.flags = desiredFlags
         if (cornerChanged) {
             lastAppliedCorner = currentPrefs.capsuleCorner
-            val dm = context.resources.displayMetrics
+            val (curW, curH) = screenSizePx()
             val estWidth = container.width.takeIf { it > 0 } ?: dp(92)
             when (currentPrefs.capsuleCorner) {
-                CapsuleCorner.TOP_LEFT -> { lp.x = dp(12); lp.y = dp(96) }
-                CapsuleCorner.TOP_RIGHT -> { lp.x = (dm.widthPixels - estWidth - dp(12)).coerceAtLeast(dp(12)); lp.y = dp(96) }
-                CapsuleCorner.BOTTOM_LEFT -> { lp.x = dp(12); lp.y = (dm.heightPixels - dp(190)).coerceAtLeast(dp(120)) }
-                CapsuleCorner.BOTTOM_RIGHT -> { lp.x = (dm.widthPixels - estWidth - dp(12)).coerceAtLeast(dp(12)); lp.y = (dm.heightPixels - dp(190)).coerceAtLeast(dp(120)) }
+                CapsuleCorner.TOP_LEFT -> {
+                    lp.x = dp(12)
+                    lp.y = dp(96)
+                }
+                CapsuleCorner.TOP_RIGHT -> {
+                    lp.x = (curW - estWidth - dp(12)).coerceAtLeast(dp(12))
+                    lp.y = dp(96)
+                }
+                CapsuleCorner.BOTTOM_LEFT -> {
+                    lp.x = dp(12)
+                    lp.y = (curH - dp(190)).coerceAtLeast(dp(120))
+                }
+                CapsuleCorner.BOTTOM_RIGHT -> {
+                    lp.x = (curW - estWidth - dp(12)).coerceAtLeast(dp(12))
+                    lp.y = (curH - dp(190)).coerceAtLeast(dp(120))
+                }
             }
         }
-        if (cornerChanged || flagsChanged) {
+        if ((cornerChanged || flagsChanged) && isPillAttachedToWm) {
             runCatching { windowManager?.updateViewLayout(container, lp) }
         }
     }
@@ -922,9 +1115,12 @@ class CapsuleOverlayController(
     private fun shouldAutoHideOverlay(): Boolean {
         if (!currentPrefs.capsuleAutoHide) return false
         if (context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) return true
-        val repo = (context.applicationContext as? RewindApplication)?.container?.repository
-        if (repo?.isForegroundCaptureOrShadeActive() == true) return true
-        if (repo?.isForegroundFullscreenPlayer() == true) return true
+        // When Accessibility is active, never read stale UsageStatsProvider capture/fullscreen flags
+        if (!useAccessibilityOverlay) {
+            val repo = (context.applicationContext as? RewindApplication)?.container?.repository
+            if (repo?.isForegroundCaptureOrShadeActive() == true) return true
+            if (repo?.isForegroundFullscreenPlayer() == true) return true
+        }
         val am = context.getSystemService(AudioManager::class.java)
         if (am?.isMusicActive == true && context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) return true
         val dm = context.getSystemService(DisplayManager::class.java)
@@ -951,23 +1147,28 @@ class CapsuleOverlayController(
 
     private fun showPillAnimated() {
         val container = rootView ?: return
-        if (isPillVisible && container.visibility == View.VISIBLE) return
+        attachPillToWindowManager()
+        if (isPillVisible && container.visibility == View.VISIBLE && container.alpha >= 0.99f) return
         isPillVisible = true
         val targetScale = currentPrefs.capsuleScale.coerceIn(0.85f, 1.2f)
         container.animate().cancel()
-        container.alpha = 0f
-        container.scaleX = targetScale * 0.85f
-        container.scaleY = targetScale * 0.85f
-        container.visibility = View.VISIBLE
+        if (container.visibility != View.VISIBLE) {
+            container.alpha = 0f
+            container.scaleX = targetScale * 0.88f
+            container.scaleY = targetScale * 0.88f
+            container.visibility = View.VISIBLE
+        }
         container.animate()
             .alpha(1f)
             .scaleX(targetScale)
             .scaleY(targetScale)
-            .setDuration(180L)
+            .setDuration(170L)
             .setInterpolator(DecelerateInterpolator(1.5f))
             .start()
         layoutParams?.let { lp ->
-            runCatching { windowManager?.updateViewLayout(container, lp) }
+            if (isPillAttachedToWm) {
+                runCatching { windowManager?.updateViewLayout(container, lp) }
+            }
         }
     }
 
@@ -975,6 +1176,7 @@ class CapsuleOverlayController(
         val container = rootView ?: return
         isPillVisible = false
         container.animate().cancel()
+        container.alpha = 0f
         if (container.visibility != View.GONE) {
             container.visibility = View.GONE
         }
@@ -1036,12 +1238,12 @@ class CapsuleOverlayController(
         val bgColor = when {
             amoled -> Color.argb(alpha, 0, 0, 0)
             dark -> Color.argb(alpha, 21, 23, 27)
-            else -> Color.argb(alpha, 245, 249, 255)
+            else -> Color.argb(alpha, 250, 252, 255)
         }
         val borderColor = when {
-            amoled -> Color.argb(56, 255, 255, 255)
-            dark -> Color.argb(44, 255, 255, 255)
-            else -> Color.argb(46, 0, 102, 224)
+            amoled -> Color.argb(60, 255, 255, 255)
+            dark -> Color.argb(46, 255, 255, 255)
+            else -> Color.argb(48, 0, 102, 224)
         }
         return GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
@@ -1108,6 +1310,8 @@ class CapsuleOverlayController(
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setSilent(true)
+                .setCategory(NotificationCompat.CATEGORY_STATUS)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
                 .setPriority(NotificationCompat.PRIORITY_LOW)
                 .setContentIntent(openIntent)
                 .addAction(0, "Hide", hidePendingIntent)

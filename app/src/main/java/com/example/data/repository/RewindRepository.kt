@@ -140,6 +140,8 @@ class RewindRepository(
 
     fun isForegroundCaptureOrShadeActive(): Boolean = androidProvider.isForegroundCaptureOrShadeActive()
 
+    fun inferCategory(packageName: String): AppCategory = androidProvider.inferCategory(packageName)
+
     suspend fun ensureDemoSeeded() = withContext(Dispatchers.IO) {
         val existing = usageDao.getDailySummaries("DEMO")
         val existingHourlyCount = usageDao.getAllHourlyUsage("DEMO").size

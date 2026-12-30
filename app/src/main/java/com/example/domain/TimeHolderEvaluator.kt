@@ -82,10 +82,11 @@ object TimeHolderEvaluator {
     fun ruleTargetsPackage(
         rule: TimeHolderRule,
         packageName: String,
-        appMeta: AppMeta?
+        appMeta: AppMeta?,
+        inferredCategory: AppCategory? = null
     ): Boolean {
         return when (rule.targetMode) {
-            TimeHolderTargetMode.ALL_WASTED -> appMeta?.category == AppCategory.WASTED
+            TimeHolderTargetMode.ALL_WASTED -> (appMeta?.category ?: inferredCategory) == AppCategory.WASTED
             TimeHolderTargetMode.CUSTOM_APPS -> packageName in rule.targetPackages
         }
     }
@@ -95,13 +96,14 @@ object TimeHolderEvaluator {
         packageName: String?,
         appMeta: AppMeta?,
         selfPackageName: String,
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long = System.currentTimeMillis(),
+        inferredCategory: AppCategory? = null
     ): ActiveTimeHolderMatch? {
         if (packageName.isNullOrBlank() || packageName == selfPackageName) return null
         val cal = Calendar.getInstance().apply { timeInMillis = nowMillis }
         val dayIndex = (cal.get(Calendar.DAY_OF_WEEK) - Calendar.SUNDAY).coerceIn(0, 6)
         val minuteOfDay = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
-        return findActiveMatch(rules, packageName, appMeta, selfPackageName, dayIndex, minuteOfDay)
+        return findActiveMatch(rules, packageName, appMeta, selfPackageName, dayIndex, minuteOfDay, inferredCategory)
     }
 
     fun findActiveMatch(
@@ -110,11 +112,12 @@ object TimeHolderEvaluator {
         appMeta: AppMeta?,
         selfPackageName: String,
         dayIndexSun0: Int,
-        minuteOfDay: Int
+        minuteOfDay: Int,
+        inferredCategory: AppCategory? = null
     ): ActiveTimeHolderMatch? {
         if (packageName.isNullOrBlank() || packageName == selfPackageName) return null
         val matching = rules.firstOrNull { rule ->
-            ruleTargetsPackage(rule, packageName, appMeta) &&
+            ruleTargetsPackage(rule, packageName, appMeta, inferredCategory) &&
                 isRuleActiveAt(rule, dayIndexSun0, minuteOfDay)
         } ?: return null
 

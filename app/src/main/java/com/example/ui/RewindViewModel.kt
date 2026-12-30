@@ -567,7 +567,7 @@ class RewindViewModel(
             val anyEnabled = rule.enabled || uiState.value.timeHolders.any { it.enabled && it.id != rule.id }
             ensureCapsuleServiceRunning(hasEnabledTimeHolders = anyEnabled)
             if (rule.enabled && !PermissionHelper.hasAccessibilityServiceEnabled(ctx) && !PermissionHelper.hasOverlayPermission(ctx)) {
-                _toastEvent.emit("Saved! Enable Smart App Trigger or Overlay to block apps")
+                _toastEvent.emit("Saved! Enable Accessibility Service or Overlay to enforce Time Holders")
             } else {
                 _toastEvent.emit(if (rule.id == 0L) "Time Holder created" else "Time Holder updated")
             }
@@ -575,10 +575,14 @@ class RewindViewModel(
     }
 
     fun toggleTimeHolder(id: Long, enabled: Boolean) {
+        val ctx = getApplication<Application>()
         viewModelScope.launch {
             repository.setTimeHolderEnabled(id, enabled)
             val anyEnabled = enabled || uiState.value.timeHolders.any { it.enabled && it.id != id }
             ensureCapsuleServiceRunning(hasEnabledTimeHolders = anyEnabled)
+            if (enabled && !PermissionHelper.hasAccessibilityServiceEnabled(ctx) && !PermissionHelper.hasOverlayPermission(ctx)) {
+                _toastEvent.emit("Enable Accessibility Service or Overlay in Settings to enforce")
+            }
         }
     }
 

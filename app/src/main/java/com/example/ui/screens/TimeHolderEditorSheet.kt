@@ -423,7 +423,25 @@ fun TimeHolderEditorSheet(
             Spacer(Modifier.height(18.dp))
 
             // Apps Target Mode
-            Text("APPS TO HOLD", style = MaterialTheme.typography.labelMedium, color = c.textSecondary)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("APPS TO HOLD", style = MaterialTheme.typography.labelMedium, color = c.textSecondary)
+                if (targetMode == TimeHolderTargetMode.CUSTOM_APPS && selectedPackages.isNotEmpty()) {
+                    Text(
+                        text = "${selectedPackages.size} selected · Clear",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = c.accentTeal,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(CircleShape)
+                            .clickable { selectedPackages = emptySet() }
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            }
             Spacer(Modifier.height(8.dp))
             GlidingSegmentedRow(
                 items = TimeHolderTargetMode.entries.map { it.label },

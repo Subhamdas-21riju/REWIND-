@@ -1,6 +1,10 @@
 package com.example.ui.screens
 
+import android.Manifest
 import android.graphics.Bitmap
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -17,6 +21,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -49,7 +54,9 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -83,6 +90,7 @@ import com.example.ui.components.rememberAppIcon
 import com.example.ui.components.tactileRowClickable
 import com.example.ui.theme.RewindTheme
 import com.example.util.PermissionHelper
+import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 private enum class AppsFilterMode { ALL, WASTED, PRODUCTIVE, NORMAL, CAPSULE, TIME_HOLDERS }
@@ -101,6 +109,7 @@ fun AppsScreen(
     onSaveTimeHolder: (TimeHolderRule) -> Unit = {},
     onToggleTimeHolder: (Long, Boolean) -> Unit = { _, _ -> },
     onDeleteTimeHolder: (Long) -> Unit = {},
+    onRefreshPermissions: () -> Unit = {},
     topContentPadding: Dp = 0.dp,
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState()
@@ -112,6 +121,19 @@ fun AppsScreen(
     var filterMode by remember { mutableStateOf(AppsFilterMode.ALL) }
     var editorRule by remember { mutableStateOf<TimeHolderRule?>(null) }
     var showCreateEditor by remember { mutableStateOf(false) }
+
+    val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        onRefreshPermissions()
+    }
+
+    var minuteTick by remember { mutableLongStateOf(System.currentTimeMillis() / 60_000L) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(15_000L)
+            val nowMin = System.currentTimeMillis() / 60_000L
+            if (nowMin != minuteTick) minuteTick = nowMin
+        }
+    }
 
     val today = state.todayAggregate
     val prodCount = remember(state.apps) { state.apps.count { it.category == AppCategory.PRODUCTIVE } }
@@ -133,8 +155,15 @@ fun AppsScreen(
             matchesSearch && matchesFilter
         }
     }
-    val activeHoldCount = remember(state.timeHolders) {
+    val activeHoldCount = remember(state.timeHolders, minuteTick) {
         state.timeHolders.count { TimeHolderEvaluator.isRuleActiveAt(it) }
+    }
+    val sortedHolders = remember(state.timeHolders, minuteTick) {
+        state.timeHolders.sortedWith(
+            compareByDescending<TimeHolderRule> { TimeHolderEvaluator.isRuleActiveAt(it) }
+                .thenByDescending { it.enabled }
+                .thenBy { it.startMinutes }
+        )
     }
 
     LazyColumn(
@@ -314,13 +343,18 @@ fun AppsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
                             Text("Floating Capsule Controls", style = MaterialTheme.typography.titleMedium, color = c.textPrimary)
-                            Text("Live overlay timer for pinned apps", style = MaterialTheme.typography.labelSmall, color = c.textSecondary)
+                            Text("Live overlay pill & drawer alert while a pinned app is open", style = MaterialTheme.typography.labelSmall, color = c.textSecondary)
                         }
                         Switch(
                             checked = state.preferences.capsuleEnabled,
-                            onCheckedChange = onToggleCapsule,
+                            onCheckedChange = { checked ->
+                                onToggleCapsule(checked)
+                                if (checked && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !state.permissions.notificationsGranted) {
+                                    notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                }
+                            },
                             colors = SwitchDefaults.colors(
                                 checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
                                 checkedTrackColor = c.accentTeal
@@ -328,14 +362,14 @@ fun AppsScreen(
                         )
                     }
                     Spacer(Modifier.height(10.dp))
-                    HorizontalDivider(color = c.border)
+                    HorizontalDivider(color = c.border, thickness = 0.85.dp)
                     Spacer(Modifier.height(10.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
                             Text("Auto Hide", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = c.textPrimary)
                             Text("Hide from screenshots, recording & full-screen video", style = MaterialTheme.typography.labelSmall, color = c.textSecondary)
                         }
@@ -353,8 +387,10 @@ fun AppsScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .heightIn(min = 48.dp)
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(c.warningBg)
+                                .border(0.85.dp, c.warning.copy(alpha = 0.30f), RoundedCornerShape(14.dp))
                                 .bouncyClickable {
                                     PermissionHelper.launchSafely(context, PermissionHelper.accessibilitySettingsIntent(context))
                                 }
@@ -364,9 +400,32 @@ fun AppsScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                                 Text("Enable Smart App Trigger", style = MaterialTheme.typography.labelLarge, color = c.warning)
-                                Text("Ensures full-screen apps count smoothly with zero idle notification", style = MaterialTheme.typography.labelSmall, color = c.textSecondary)
+                                Text("Instant full-screen app detection with zero idle notification", style = MaterialTheme.typography.labelSmall, color = c.textSecondary)
                             }
                             Text("Enable →", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = c.warning)
+                        }
+                    }
+                    if (state.preferences.capsuleEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !state.permissions.notificationsGranted) {
+                        Spacer(Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(c.accentSoft)
+                                .border(0.85.dp, c.accentTeal.copy(alpha = 0.28f), RoundedCornerShape(14.dp))
+                                .bouncyClickable {
+                                    notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                Text("Allow Pill Notification", style = MaterialTheme.typography.labelLarge, color = c.accentTeal)
+                                Text("Shows in notification drawer only when an enabled app opens", style = MaterialTheme.typography.labelSmall, color = c.textSecondary)
+                            }
+                            Text("Grant →", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = c.accentTeal)
                         }
                     }
                 }
@@ -444,7 +503,7 @@ fun AppsScreen(
                 }
             }
 
-            if (state.timeHolders.isEmpty()) {
+            if (sortedHolders.isEmpty()) {
                 item(key = "time_holders_empty") {
                     OneUiCard {
                         Column(
@@ -474,7 +533,7 @@ fun AppsScreen(
                 }
             } else {
                 items(
-                    items = state.timeHolders,
+                    items = sortedHolders,
                     key = { "holder_${it.id}" }
                 ) { rule ->
                     val isActiveNow = TimeHolderEvaluator.isRuleActiveAt(rule)
@@ -495,7 +554,13 @@ fun AppsScreen(
                     OneUiCard(
                         modifier = Modifier
                             .padding(bottom = 10.dp)
+                            .then(
+                                if (isActiveNow) {
+                                    Modifier.border(1.dp, c.wasted.copy(alpha = 0.35f), RoundedCornerShape(26.dp))
+                                } else Modifier
+                            )
                             .testTag("time_holder_card_${rule.id}"),
+                        containerColor = if (isActiveNow) c.wastedBg.copy(alpha = 0.35f) else c.surfaceGlass,
                         onClick = { editorRule = rule }
                     ) {
                         Row(
@@ -525,24 +590,32 @@ fun AppsScreen(
                                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                         color = c.textPrimary,
                                         maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
                                     )
-                                    if (isActiveNow) {
-                                        Box(
-                                            modifier = Modifier
-                                                .clip(CircleShape)
-                                                .background(c.wastedBg)
-                                                .padding(horizontal = 7.dp, vertical = 2.dp)
-                                        ) {
-                                            Text(
-                                                text = "ACTIVE",
-                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.ExtraBold),
-                                                color = c.wasted
-                                            )
-                                        }
+                                    val (badgeText, badgeFg, badgeBg) = when {
+                                        isActiveNow -> Triple("ACTIVE NOW", c.wasted, c.wastedBg)
+                                        !rule.enabled -> Triple("PAUSED", c.textTertiary, c.surfaceMuted)
+                                        else -> Triple("SCHEDULED", c.accentTeal, c.accentSoft)
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(badgeBg)
+                                            .padding(horizontal = 7.dp, vertical = 2.dp)
+                                    ) {
+                                        Text(
+                                            text = badgeText,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontSize = 9.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                letterSpacing = 0.4.sp
+                                            ),
+                                            color = badgeFg
+                                        )
                                     }
                                 }
-                                Spacer(Modifier.height(5.dp))
+                                Spacer(Modifier.height(6.dp))
                                 Text(
                                     text = "${TimeHolderEvaluator.formatWindow(rule.startMinutes, rule.endMinutes)} · ${TimeHolderDays.formatDays(rule.daysMask)}",
                                     style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
@@ -779,7 +852,7 @@ private fun CategorySummaryTile(
             }
             .clip(RoundedCornerShape(20.dp))
             .background(bgColor)
-            .border(1.dp, borderColor, RoundedCornerShape(20.dp))
+            .border(0.85.dp, borderColor, RoundedCornerShape(20.dp))
             .bouncyClickable(pressedScale = 0.945f, withHaptics = false, onClick = onClick)
             .padding(horizontal = 11.dp, vertical = 12.dp)
     ) {
