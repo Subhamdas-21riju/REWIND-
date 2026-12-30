@@ -80,6 +80,7 @@ import com.example.data.model.TimeHolderTargetMode
 import com.example.domain.DurationFormatter
 import com.example.domain.TimeHolderDays
 import com.example.domain.TimeHolderEvaluator
+import com.example.service.CapsuleDiagnosticSnapshot
 import com.example.ui.RewindUiState
 import com.example.ui.components.AppBadgeIcon
 import com.example.ui.components.OneUiCard
@@ -98,11 +99,13 @@ private enum class AppsFilterMode { ALL, WASTED, PRODUCTIVE, NORMAL, CAPSULE, TI
 @Composable
 fun AppsScreen(
     state: RewindUiState,
+    capsuleDiagnostics: CapsuleDiagnosticSnapshot = CapsuleDiagnosticSnapshot(),
     loadIcon: (String) -> Bitmap?,
     getCachedIcon: (String) -> Bitmap? = { null },
     onOpenAppDetail: (String) -> Unit,
     onToggleCapsule: (Boolean) -> Unit,
     onToggleCapsuleAutoHide: (Boolean) -> Unit = {},
+    onTestPill: () -> Unit = {},
     onUpdateAppCategory: (String, AppCategory) -> Unit,
     onUpdateAppLimit: (String, Int) -> Unit,
     onToggleAppPin: (String, Boolean) -> Unit,
@@ -382,7 +385,7 @@ fun AppsScreen(
                             )
                         )
                     }
-                    if (!state.permissions.accessibilityGranted) {
+                    if (!state.permissions.accessibilityConnected) {
                         Spacer(Modifier.height(12.dp))
                         Row(
                             modifier = Modifier
@@ -399,10 +402,30 @@ fun AppsScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                                Text("Enable Smart App Trigger", style = MaterialTheme.typography.labelLarge, color = c.warning)
-                                Text("Instant full-screen app detection with zero idle notification", style = MaterialTheme.typography.labelSmall, color = c.textSecondary)
+                                Text(
+                                    text = if (state.permissions.accessibilityGranted) {
+                                        "Reconnect Smart App Trigger"
+                                    } else {
+                                        "Enable Smart App Trigger"
+                                    },
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = c.warning
+                                )
+                                Text(
+                                    text = if (state.permissions.accessibilityGranted) {
+                                        "Toggle REWIND OFF then ON in Accessibility Settings"
+                                    } else {
+                                        "Instant full-screen app detection with zero idle notification"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = c.textSecondary
+                                )
                             }
-                            Text("Enable →", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = c.warning)
+                            Text(
+                                text = if (state.permissions.accessibilityGranted) "Fix →" else "Enable →",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = c.warning
+                            )
                         }
                     }
                     if (state.preferences.capsuleEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !state.permissions.notificationsGranted) {
@@ -426,6 +449,61 @@ fun AppsScreen(
                                 Text("Shows in notification drawer only when an enabled app opens", style = MaterialTheme.typography.labelSmall, color = c.textSecondary)
                             }
                             Text("Grant →", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = c.accentTeal)
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(
+                                if (capsuleDiagnostics.lastOverlayError != null) c.wastedBg.copy(alpha = 0.55f)
+                                else c.surfaceMuted
+                            )
+                            .border(0.85.dp, c.border, RoundedCornerShape(14.dp))
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text(
+                                text = when (capsuleDiagnostics.activeEngine) {
+                                    CapsuleDiagnosticSnapshot.ENGINE_ACCESSIBILITY -> "Live engine connected"
+                                    CapsuleDiagnosticSnapshot.ENGINE_FALLBACK -> "Overlay fallback active"
+                                    else -> "Engine not connected"
+                                },
+                                style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
+                                color = when (capsuleDiagnostics.activeEngine) {
+                                    CapsuleDiagnosticSnapshot.ENGINE_ACCESSIBILITY -> c.productive
+                                    CapsuleDiagnosticSnapshot.ENGINE_FALLBACK -> c.warning
+                                    else -> c.wasted
+                                }
+                            )
+                            Text(
+                                text = capsuleDiagnostics.lastOverlayError ?: capsuleDiagnostics.lastDecision,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (capsuleDiagnostics.lastOverlayError != null) c.wasted else c.textSecondary,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Button(
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onTestPill()
+                            },
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(containerColor = c.accentTeal),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("apps_test_pill_button")
+                        ) {
+                            Text(
+                                text = "Test Pill",
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp)
+                            )
                         }
                     }
                 }
@@ -459,11 +537,12 @@ fun AppsScreen(
                             Text("Add Hold", color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.labelLarge)
                         }
                     }
-                    if (!state.permissions.accessibilityGranted && !state.permissions.overlayGranted) {
+                    if (!state.permissions.accessibilityConnected && !state.permissions.overlayGranted) {
                         Spacer(Modifier.height(12.dp))
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .heightIn(min = 48.dp)
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(c.warningBg)
                                 .bouncyClickable {
@@ -474,16 +553,29 @@ fun AppsScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                                Text("Smart App Trigger needed", style = MaterialTheme.typography.labelLarge, color = c.warning)
-                                Text("Tap to allow REWIND to detect & hold blocked apps immediately", style = MaterialTheme.typography.labelSmall, color = c.textSecondary)
+                                Text(
+                                    text = if (state.permissions.accessibilityGranted) "Reconnect Smart App Trigger" else "Smart App Trigger needed",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = c.warning
+                                )
+                                Text(
+                                    text = if (state.permissions.accessibilityGranted) {
+                                        "Toggle REWIND OFF then ON in Accessibility Settings"
+                                    } else {
+                                        "Tap to allow REWIND to detect & hold blocked apps immediately"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = c.textSecondary
+                                )
                             }
-                            Text("Grant →", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = c.warning)
+                            Text(if (state.permissions.accessibilityGranted) "Fix →" else "Grant →", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = c.warning)
                         }
-                    } else if (!state.permissions.accessibilityGranted) {
+                    } else if (!state.permissions.accessibilityConnected) {
                         Spacer(Modifier.height(12.dp))
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .heightIn(min = 48.dp)
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(c.surfaceMuted)
                                 .bouncyClickable {
@@ -494,10 +586,22 @@ fun AppsScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                                Text("Enable Smart App Trigger", style = MaterialTheme.typography.labelLarge, color = c.accentTeal)
-                                Text("Recommended for instant app blocking with zero background battery drain", style = MaterialTheme.typography.labelSmall, color = c.textSecondary)
+                                Text(
+                                    text = if (state.permissions.accessibilityGranted) "Reconnect Smart App Trigger" else "Enable Smart App Trigger",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = c.accentTeal
+                                )
+                                Text(
+                                    text = if (state.permissions.accessibilityGranted) {
+                                        "Toggle REWIND OFF then ON in Accessibility Settings"
+                                    } else {
+                                        "Recommended for instant app blocking with zero background battery drain"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = c.textSecondary
+                                )
                             }
-                            Text("Enable →", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = c.accentTeal)
+                            Text(if (state.permissions.accessibilityGranted) "Fix →" else "Enable →", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = c.accentTeal)
                         }
                     }
                 }

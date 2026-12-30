@@ -101,6 +101,7 @@ import com.example.data.model.RoastTone
 import com.example.data.model.ThemePreference
 import com.example.domain.DurationFormatter
 import com.example.domain.RoastEngine
+import com.example.service.CapsuleDiagnosticSnapshot
 import com.example.ui.RewindUiState
 import com.example.ui.components.GlidingSegmentedRow
 import com.example.ui.components.OneUiCard
@@ -119,12 +120,14 @@ import kotlin.math.roundToInt
 @Composable
 fun SettingsScreen(
     state: RewindUiState,
+    capsuleDiagnostics: CapsuleDiagnosticSnapshot = CapsuleDiagnosticSnapshot(),
     onToggleCapsule: (Boolean) -> Unit,
     onCapsuleTimerMode: (PillTimerMode) -> Unit,
     onCapsuleAutoSwitch: (Boolean) -> Unit,
     onCapsuleAutoHide: (Boolean) -> Unit = {},
     onCapsuleOpacity: (Float) -> Unit,
     onCapsuleScale: (Float) -> Unit,
+    onTestPill: () -> Unit = {},
     onManagePinnedApps: () -> Unit = {},
     onRoastTone: (RoastTone) -> Unit,
     onTheme: (ThemePreference) -> Unit,
@@ -466,12 +469,17 @@ fun SettingsScreen(
                 }
                 Spacer(Modifier.height(8.dp))
                 PermissionBadgeRow(
-                    title = if (state.permissions.accessibilityGranted) {
-                        "Accessibility Live Engine · Active"
-                    } else {
-                        "Enable Accessibility Live Engine (instant pill)"
+                    title = when {
+                        state.permissions.accessibilityConnected -> "Accessibility Live Engine · Connected"
+                        state.permissions.accessibilityGranted -> "Accessibility Enabled · Needs Reconnect"
+                        else -> "Enable Accessibility Live Engine (instant pill)"
                     },
-                    granted = state.permissions.accessibilityGranted
+                    subtitle = when {
+                        state.permissions.accessibilityConnected -> "Instant pill & alert active with zero idle notification"
+                        state.permissions.accessibilityGranted -> "Toggle REWIND OFF then ON in Accessibility Settings"
+                        else -> "Required for reliable full-screen pill detection"
+                    },
+                    granted = state.permissions.accessibilityConnected
                 ) {
                     PermissionHelper.launchSafely(context, PermissionHelper.accessibilitySettingsIntent(context))
                 }
@@ -483,6 +491,79 @@ fun SettingsScreen(
                         granted = false
                     ) {
                         notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(
+                            if (capsuleDiagnostics.lastOverlayError != null) c.wastedBg.copy(alpha = 0.55f)
+                            else c.surfaceMuted
+                        )
+                        .border(
+                            0.85.dp,
+                            if (capsuleDiagnostics.lastOverlayError != null) c.wasted.copy(alpha = 0.35f)
+                            else c.border,
+                            RoundedCornerShape(14.dp)
+                        )
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                            val engineLabel = when (capsuleDiagnostics.activeEngine) {
+                                CapsuleDiagnosticSnapshot.ENGINE_ACCESSIBILITY -> "Engine: Accessibility (Live)"
+                                CapsuleDiagnosticSnapshot.ENGINE_FALLBACK -> "Engine: Overlay Fallback"
+                                else -> "Engine: Not connected"
+                            }
+                            Text(
+                                text = engineLabel,
+                                style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
+                                color = when (capsuleDiagnostics.activeEngine) {
+                                    CapsuleDiagnosticSnapshot.ENGINE_ACCESSIBILITY -> c.productive
+                                    CapsuleDiagnosticSnapshot.ENGINE_FALLBACK -> c.warning
+                                    else -> c.wasted
+                                }
+                            )
+                            Text(
+                                text = capsuleDiagnostics.lastOverlayError ?: capsuleDiagnostics.lastDecision,
+                                style = MaterialTheme.typography.labelSmall.copy(lineHeight = 15.sp),
+                                color = if (capsuleDiagnostics.lastOverlayError != null) c.wasted else c.textSecondary,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onTestPill()
+                            },
+                            shape = CircleShape,
+                            border = BorderStroke(1.dp, c.accentTeal.copy(alpha = 0.45f)),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("settings_test_pill_button")
+                        ) {
+                            Text(
+                                text = "Test Pill",
+                                style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold),
+                                color = c.accentTeal
+                            )
+                        }
+                    }
+                    if (!state.permissions.overlayGranted) {
+                        Text(
+                            text = "Overlay permission is OFF — tap Display Over Other Apps in Permissions Hub below.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = c.warning
+                        )
                     }
                 }
             }
@@ -674,8 +755,12 @@ fun SettingsScreen(
                 Spacer(Modifier.height(8.dp))
                 PermissionBadgeRow(
                     title = "2. Accessibility Service",
-                    subtitle = "Real-time foreground tracker, Pop Timer Pill & Time Holders",
-                    granted = state.permissions.accessibilityGranted
+                    subtitle = when {
+                        state.permissions.accessibilityConnected -> "Connected · Real-time tracker, Pop Timer Pill & Time Holders"
+                        state.permissions.accessibilityGranted -> "Enabled in Settings but disconnected — toggle OFF then ON"
+                        else -> "Real-time foreground tracker, Pop Timer Pill & Time Holders"
+                    },
+                    granted = state.permissions.accessibilityConnected
                 ) {
                     PermissionHelper.launchSafely(context, PermissionHelper.accessibilitySettingsIntent(context))
                 }

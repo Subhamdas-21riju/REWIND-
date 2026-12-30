@@ -17,7 +17,8 @@ data class PermissionStatusSnapshot(
     val overlayGranted: Boolean,
     val notificationsGranted: Boolean,
     val batteryUnrestricted: Boolean,
-    val accessibilityGranted: Boolean = false
+    val accessibilityGranted: Boolean = false,
+    val accessibilityConnected: Boolean = false
 )
 
 object PermissionHelper {
@@ -28,7 +29,8 @@ object PermissionHelper {
             overlayGranted = hasOverlayPermission(context),
             notificationsGranted = hasNotificationPermission(context),
             batteryUnrestricted = isIgnoringBatteryOptimizations(context),
-            accessibilityGranted = hasAccessibilityServiceEnabled(context)
+            accessibilityGranted = hasAccessibilityServiceEnabled(context),
+            accessibilityConnected = com.example.service.RewindAccessibilityService.isConnected
         )
     }
 

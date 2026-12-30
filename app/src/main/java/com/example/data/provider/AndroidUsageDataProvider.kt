@@ -362,7 +362,7 @@ class AndroidUsageDataProvider(
         val start = if (isColdStart) {
             now - 1_800_000L // 30 minutes initial lookback so long sessions are detected
         } else {
-            (lastEventTimestampMs - 1_500L).coerceAtLeast(now - 3_600_000L)
+            (lastEventTimestampMs - 3_000L).coerceAtLeast(now - 3_600_000L)
         }
 
         val events = runCatching { usm.queryEvents(start, now) }.getOrNull()

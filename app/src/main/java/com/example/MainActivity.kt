@@ -83,6 +83,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val state by viewModel.uiState.collectAsStateWithLifecycle()
+            val capsuleDiagnostics by viewModel.capsuleDiagnostics.collectAsStateWithLifecycle()
             var toastMessage by remember { mutableStateOf<String?>(null) }
 
             LaunchedEffect(Unit) {
@@ -100,6 +101,7 @@ class MainActivity : ComponentActivity() {
                 state.preferences.capsuleEnabled,
                 state.permissions.overlayGranted,
                 state.permissions.accessibilityGranted,
+                state.permissions.accessibilityConnected,
                 hasPinnedApps,
                 hasEnabledTimeHolders
             ) {
@@ -205,11 +207,13 @@ class MainActivity : ComponentActivity() {
                                         )
                                         NavTab.APPS -> AppsScreen(
                                             state = state,
+                                            capsuleDiagnostics = capsuleDiagnostics,
                                             loadIcon = viewModel::loadAppIcon,
                                             getCachedIcon = viewModel::getCachedAppIcon,
                                             onOpenAppDetail = viewModel::openAppDetail,
                                             onToggleCapsule = viewModel::setCapsuleEnabled,
                                             onToggleCapsuleAutoHide = viewModel::setCapsuleAutoHide,
+                                            onTestPill = viewModel::testPopTimerPill,
                                             onUpdateAppCategory = viewModel::setAppCategory,
                                             onUpdateAppLimit = viewModel::setAppLimit,
                                             onToggleAppPin = viewModel::setAppPinned,
@@ -222,12 +226,14 @@ class MainActivity : ComponentActivity() {
                                         )
                                         NavTab.SETTINGS -> SettingsScreen(
                                             state = state,
+                                            capsuleDiagnostics = capsuleDiagnostics,
                                             onToggleCapsule = viewModel::setCapsuleEnabled,
                                             onCapsuleTimerMode = viewModel::setCapsuleTimerMode,
                                             onCapsuleAutoSwitch = viewModel::setCapsuleAutoSwitch,
                                             onCapsuleAutoHide = viewModel::setCapsuleAutoHide,
                                             onCapsuleOpacity = viewModel::setCapsuleOpacity,
                                             onCapsuleScale = viewModel::setCapsuleScale,
+                                            onTestPill = viewModel::testPopTimerPill,
                                             onManagePinnedApps = { viewModel.selectTab(NavTab.APPS) },
                                             onRoastTone = viewModel::setRoastTone,
                                             onTheme = viewModel::setTheme,

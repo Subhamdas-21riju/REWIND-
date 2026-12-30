@@ -196,4 +196,58 @@ class ExampleUnitTest {
         tracker.setAccessibilityTracking(false)
         assertFalse(tracker.activeSessionFlow.value.isAccessibilityTracking)
     }
+
+    @Test
+    fun transientFilter_keepsRealAppsAndIgnoresSystemOverlaysAndKeyboards() {
+        val realApps = listOf(
+            "com.instagram.android",
+            "com.google.android.youtube",
+            "com.android.chrome",
+            "com.whatsapp",
+            "com.zhiliaoapp.musically",
+            "com.netflix.mediaclient"
+        )
+        realApps.forEach { pkg ->
+            assertFalse(
+                "Expected real app $pkg not to be filtered",
+                UsageSessionSplitter.isTransientOverlayOrKeyboard(pkg, "MainActivity")
+            )
+        }
+
+        val transient = listOf(
+            "com.android.systemui" to "ShadeWindow",
+            "com.samsung.android.honeyboard" to "SoftInputWindow",
+            "com.google.android.inputmethod.latin" to "LatinIME",
+            "com.android.permissioncontroller" to "GrantPermissionsActivity",
+            "android" to "VolumeDialog"
+        )
+        transient.forEach { (pkg, cls) ->
+            assertTrue(
+                "Expected transient $pkg/$cls to be filtered",
+                UsageSessionSplitter.isTransientOverlayOrKeyboard(pkg, cls)
+            )
+        }
+    }
+
+    @Test
+    fun capsuleDiagnostics_tracksEngineDecisionsAndOverlayFailures() {
+        com.example.service.CapsuleDiagnostics.setEngine(com.example.service.CapsuleDiagnosticSnapshot.ENGINE_ACCESSIBILITY)
+        com.example.service.CapsuleDiagnostics.recordForegroundEvent("com.instagram.android", "Shown for Instagram")
+        com.example.service.CapsuleDiagnostics.recordOverlayAttached("TYPE_ACCESSIBILITY_OVERLAY")
+
+        var snap = com.example.service.CapsuleDiagnostics.state.value
+        assertEquals(com.example.service.CapsuleDiagnosticSnapshot.ENGINE_ACCESSIBILITY, snap.activeEngine)
+        assertEquals("com.instagram.android", snap.lastDetectedPackage)
+        assertEquals("Shown for Instagram", snap.lastDecision)
+        assertEquals(com.example.service.CapsuleDiagnosticSnapshot.STATUS_ATTACHED, snap.lastOverlayStatus)
+        assertNull(snap.lastOverlayError)
+
+        com.example.service.CapsuleDiagnostics.recordOverlayFailure("TYPE_APPLICATION_OVERLAY", SecurityException("denied"))
+        snap = com.example.service.CapsuleDiagnostics.state.value
+        assertEquals(com.example.service.CapsuleDiagnosticSnapshot.STATUS_FAILED, snap.lastOverlayStatus)
+        assertTrue(snap.lastOverlayError?.contains("SecurityException") == true)
+
+        com.example.service.CapsuleDiagnostics.clearError()
+        assertNull(com.example.service.CapsuleDiagnostics.state.value.lastOverlayError)
+    }
 }

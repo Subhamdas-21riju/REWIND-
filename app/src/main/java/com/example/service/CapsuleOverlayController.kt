@@ -26,6 +26,7 @@ import android.view.Display
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.Surface
 import android.view.View
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
@@ -129,8 +130,13 @@ class CapsuleOverlayController(
     private var activeTrackedPackage: String? = null
 
     private var observerJob: Job? = null
+    private var liveBaseSyncJob: Job? = null
     private var screenReceiverRegistered = false
     private var displayListenerRegistered = false
+    @Volatile
+    var hasLoadedState: Boolean = false
+        private set
+    private var hasSeededInitialState = false
 
     private val displayListener = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(displayId: Int) = onAutoHideConditionChanged()
@@ -182,6 +188,8 @@ class CapsuleOverlayController(
     fun detach() {
         observerJob?.cancel()
         observerJob = null
+        liveBaseSyncJob?.cancel()
+        liveBaseSyncJob = null
         clearHomeExitCooldown()
         hideShieldImmediately()
         clearActiveSession(hideImmediately = true)
@@ -193,14 +201,13 @@ class CapsuleOverlayController(
             runCatching { context.unregisterReceiver(screenReceiver) }
             screenReceiverRegistered = false
         }
-        if (isPillAttachedToWm) {
-            rootView?.let { runCatching { windowManager?.removeViewImmediate(it) } }
-            isPillAttachedToWm = false
-        }
+        detachPillFromWindowManager()
         rootView = null
         layoutParams = null
         dotView = null
         timerView = null
+        hasLoadedState = false
+        hasSeededInitialState = false
 
         shieldView = null
         shieldCardView = null
@@ -247,7 +254,7 @@ class CapsuleOverlayController(
         }
     }
 
-    suspend fun evaluateObservedPackage(
+    fun evaluateObservedPackage(
         fg: String?,
         forceCaptureHidden: Boolean = false,
         allowTransientGrace: Boolean = !useAccessibilityOverlay
@@ -297,6 +304,7 @@ class CapsuleOverlayController(
 
         if (matchedHold != null && fg != null) {
             val appDisplayName = allAppsByPackage[fg]?.appName ?: resolveLabelQuick(fg)
+            CapsuleDiagnostics.recordForegroundEvent(fg, "Blocked by Time Holder: ${matchedHold.rule.label}")
             clearActiveSession(hideImmediately = true)
             showShield(appDisplayName, fg, matchedHold)
             return
@@ -305,14 +313,22 @@ class CapsuleOverlayController(
         }
 
         // 2. Evaluate Pop Timer Pill if enabled and at least one app is pinned
-        if (!currentPrefs.capsuleEnabled || pinnedApps.isEmpty()) {
+        if (!currentPrefs.capsuleEnabled) {
             suppressedPackage = null
+            CapsuleDiagnostics.recordForegroundEvent(fg, "Hidden: Pop Timer Pill is OFF")
+            clearActiveSession(hideImmediately = true)
+            return
+        }
+        if (pinnedApps.isEmpty()) {
+            suppressedPackage = null
+            CapsuleDiagnostics.recordForegroundEvent(fg, "Hidden: 0 apps pinned to pill")
             clearActiveSession(hideImmediately = true)
             return
         }
 
         if (fg == context.packageName) {
             suppressedPackage = null
+            CapsuleDiagnostics.recordForegroundEvent(fg, "Hidden: Inside REWIND")
             clearActiveSession(hideImmediately = true)
             return
         }
@@ -326,6 +342,7 @@ class CapsuleOverlayController(
         if (matchedApp == null) {
             suppressedPackage = null
             if (isCaptureForceHidden(nowElapsed)) {
+                CapsuleDiagnostics.recordForegroundEvent(fg, "Hidden: Screenshot/capture active")
                 hidePillImmediately()
                 return
             }
@@ -333,14 +350,27 @@ class CapsuleOverlayController(
                 activeTrackedPackage != null &&
                 (nowElapsed - lastMatchedForegroundMs) < 1_400L
             if (shouldKeepTransient) {
-                if (shouldAutoHideOverlay()) hidePillImmediately() else refreshDisplay()
+                val hideReason = autoHideReason()
+                if (hideReason != null) {
+                    CapsuleDiagnostics.recordForegroundEvent(activeTrackedPackage, "Hidden: $hideReason")
+                    hidePillImmediately()
+                } else {
+                    refreshDisplay()
+                }
             } else {
+                val msg = if (fg.isNullOrBlank()) {
+                    "Hidden: Home / idle"
+                } else {
+                    "Hidden: $fg not pinned"
+                }
+                CapsuleDiagnostics.recordForegroundEvent(fg, msg)
                 clearActiveSession(hideImmediately = true)
             }
             return
         }
 
         if (suppressedPackage == matchedApp.packageName) {
+            CapsuleDiagnostics.recordForegroundEvent(matchedApp.packageName, "Hidden: Dismissed for session")
             hidePillImmediately()
             return
         }
@@ -364,42 +394,43 @@ class CapsuleOverlayController(
             val lastLiveSync = liveSyncedAtElapsedMs[matchedApp.packageName] ?: 0L
             val alreadyHasLiveBase = liveSyncedTodaySeconds.containsKey(matchedApp.packageName)
 
-            if (!alreadyHasLiveBase || nowElapsed - lastLiveSync >= 12_000L) {
-                val demoMode = currentPrefs.demoModeEnabled
-                val liveSec = withContext(Dispatchers.IO) {
-                    repo.getLiveTodayPackageSeconds(matchedApp.packageName, demoMode)
-                }
-                val syncedAt = SystemClock.elapsedRealtime()
-                liveSyncedAtElapsedMs[matchedApp.packageName] = syncedAt
+            if (!alreadyHasLiveBase) {
+                // Seed immediately from Room usage so the pill & notification never wait for slow UsageStats IO
                 val roomBaseSec = (usageByPackage[matchedApp.packageName] ?: 0) * 60L
-                val currentShownTotal = (liveSyncedTodaySeconds[matchedApp.packageName] ?: roomBaseSec) +
-                    (elapsedExtraSeconds[matchedApp.packageName] ?: 0L)
+                liveSyncedTodaySeconds[matchedApp.packageName] = roomBaseSec
+                elapsedExtraSeconds[matchedApp.packageName] = 0L
+                lastTickElapsedMs = nowElapsed
+            }
 
-                if (!alreadyHasLiveBase) {
-                    liveSyncedTodaySeconds[matchedApp.packageName] = if (demoMode) {
-                        roomBaseSec
-                    } else {
-                        maxOf(liveSec, roomBaseSec)
-                    }
-                    elapsedExtraSeconds[matchedApp.packageName] = 0L
-                    lastTickElapsedMs = syncedAt
-                } else if (!demoMode && liveSec > currentShownTotal) {
-                    liveSyncedTodaySeconds[matchedApp.packageName] = liveSec
-                    elapsedExtraSeconds[matchedApp.packageName] = 0L
-                    lastTickElapsedMs = syncedAt
-                }
+            if (!currentPrefs.demoModeEnabled && (!alreadyHasLiveBase || nowElapsed - lastLiveSync >= 12_000L)) {
+                scheduleLiveBaseSync(matchedApp.packageName)
             }
         }
 
-        val autoHidden = isCaptureForceHidden(nowElapsed) || shouldAutoHideOverlay()
+        val hideReason = if (isCaptureForceHidden(nowElapsed)) {
+            "Auto Hide (screenshot/capture)"
+        } else {
+            autoHideReason()
+        }
         if (isNewPackage) {
             activeTrackedPackage = matchedApp.packageName
             activeApp = matchedApp
             sessionStartElapsedMs = nowElapsed
-            lastTickElapsedMs = SystemClock.elapsedRealtime()
+            lastTickElapsedMs = nowElapsed
             refreshDisplay()
             notifyActiveAppIfNeeded(matchedApp)
-            if (autoHidden) hidePillImmediately() else showPillAnimated()
+            if (hideReason != null) {
+                CapsuleDiagnostics.recordForegroundEvent(matchedApp.packageName, "Hidden: $hideReason")
+                hidePillImmediately()
+            } else {
+                val ok = showPillAnimated()
+                if (ok) {
+                    CapsuleDiagnostics.recordForegroundEvent(
+                        matchedApp.packageName,
+                        "Shown for ${matchedApp.appName}"
+                    )
+                }
+            }
         } else {
             activeApp = matchedApp
             val deltaSec = (nowElapsed - lastTickElapsedMs) / 1000L
@@ -410,10 +441,40 @@ class CapsuleOverlayController(
             }
             refreshDisplay()
             notifyActiveAppIfNeeded(matchedApp)
-            if (autoHidden) {
+            if (hideReason != null) {
+                CapsuleDiagnostics.recordForegroundEvent(matchedApp.packageName, "Hidden: $hideReason")
                 hidePillImmediately()
-            } else if (!isPillVisible || rootView?.visibility != View.VISIBLE) {
-                showPillAnimated()
+            } else if (!isPillVisible || !isPillAttachedToWm || rootView?.visibility != View.VISIBLE) {
+                val ok = showPillAnimated()
+                if (ok) {
+                    CapsuleDiagnostics.recordForegroundEvent(
+                        matchedApp.packageName,
+                        "Shown for ${matchedApp.appName}"
+                    )
+                }
+            }
+        }
+    }
+
+    private fun scheduleLiveBaseSync(pkg: String) {
+        val repo = (context.applicationContext as? RewindApplication)?.container?.repository ?: return
+        if (liveBaseSyncJob?.isActive == true) return
+        val demoMode = currentPrefs.demoModeEnabled
+        liveBaseSyncJob = scope.launch {
+            val liveSec = withContext(Dispatchers.IO) {
+                repo.getLiveTodayPackageSeconds(pkg, demoMode)
+            }
+            val syncedAt = SystemClock.elapsedRealtime()
+            liveSyncedAtElapsedMs[pkg] = syncedAt
+            if (currentPrefs.demoModeEnabled || activeTrackedPackage != pkg) return@launch
+            val roomBaseSec = (usageByPackage[pkg] ?: 0) * 60L
+            val currentShownTotal = (liveSyncedTodaySeconds[pkg] ?: roomBaseSec) +
+                (elapsedExtraSeconds[pkg] ?: 0L)
+            if (liveSec > currentShownTotal) {
+                liveSyncedTodaySeconds[pkg] = liveSec
+                elapsedExtraSeconds[pkg] = 0L
+                lastTickElapsedMs = syncedAt
+                refreshDisplay()
             }
         }
     }
@@ -437,7 +498,7 @@ class CapsuleOverlayController(
         refreshDisplay()
         if (isCaptureForceHidden(nowElapsed) || shouldAutoHideOverlay()) {
             hidePillImmediately()
-        } else if ((!isPillVisible || rootView?.visibility != View.VISIBLE) && suppressedPackage != active.packageName) {
+        } else if ((!isPillVisible || !isPillAttachedToWm || rootView?.visibility != View.VISIBLE) && suppressedPackage != active.packageName) {
             showPillAnimated()
         }
     }
@@ -523,6 +584,9 @@ class CapsuleOverlayController(
                 }
                 usageByPackage = observed.todayUsage
                 currentPrefs = prefs
+                val isFirstStateLoad = !hasSeededInitialState
+                hasLoadedState = true
+                hasSeededInitialState = true
 
                 if (!shouldKeepWatcherActive()) {
                     clearHomeExitCooldown()
@@ -546,7 +610,7 @@ class CapsuleOverlayController(
                     }
                 }
 
-                applyVisualPreferences(forceCorner = false)
+                applyVisualPreferences(forceCorner = isFirstStateLoad)
                 onStateUpdatedCallback?.invoke()
             }
         }
@@ -605,30 +669,32 @@ class CapsuleOverlayController(
 
     @SuppressLint("ClickableViewAccessibility")
     private fun createOverlay() {
-        val wm = windowManager ?: (context.getSystemService(Context.WINDOW_SERVICE) as WindowManager).also {
-            windowManager = it
+        if (windowManager == null) {
+            windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
         }
         val (screenW, _) = screenSizePx()
         val marginPx = dp(12)
-        val baseFlags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             overlayWindowType,
-            baseFlags,
+            pillWindowFlags(),
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             x = (screenW - dp(96) - marginPx).coerceAtLeast(marginPx)
             y = dp(120)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
         }
         layoutParams = lp
 
         val container = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            visibility = View.GONE
+            visibility = View.VISIBLE
+            alpha = 1f
             background = createPillBackground(dark = isDarkTheme(), amoled = isAmoledTheme(), alpha = 240)
             setPadding(dp(13), dp(7), dp(13), dp(7))
             elevation = dp(8).toFloat()
@@ -666,6 +732,7 @@ class CapsuleOverlayController(
 
         container.setOnTouchListener { _, ev ->
             val currentLp = layoutParams ?: return@setOnTouchListener false
+            val wm = windowManager ?: return@setOnTouchListener false
             val (curW, curH) = screenSizePx()
             when (ev.action) {
                 MotionEvent.ACTION_DOWN -> {
@@ -702,23 +769,87 @@ class CapsuleOverlayController(
         }
 
         rootView = container
-        attachPillToWindowManager()
     }
 
-    private fun attachPillToWindowManager() {
-        val container = rootView ?: return
-        val lp = layoutParams ?: return
-        val wm = windowManager ?: return
-        if (isPillAttachedToWm) return
-        val attached = runCatching { wm.addView(container, lp) }.isSuccess
-        if (attached) {
+    private fun pillWindowFlags(): Int {
+        return WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+    }
+
+    private fun attachPillToWindowManager(): Boolean {
+        if (rootView == null || rootView?.parent != null) {
+            // Recreate view cleanly if a previous detach failed and left an orphaned parent reference
+            if (rootView?.parent != null) {
+                runCatching { windowManager?.removeViewImmediate(rootView) }
+            }
+            createOverlay()
+            lastVisualSignature = null
+            applyVisualPreferences(forceCorner = false)
+        }
+        val container = rootView ?: return false
+        val lp = layoutParams ?: return false
+        val wm = windowManager ?: return false
+        if (isPillAttachedToWm && container.parent != null) return true
+        if (isPillAttachedToWm && container.parent == null) {
+            isPillAttachedToWm = false
+        }
+
+        clampPillIntoScreenBounds(updateWm = false)
+        lp.type = overlayWindowType
+        lp.flags = pillWindowFlags()
+        val primaryTypeName = CapsuleDiagnostics.describeWindowType(overlayWindowType)
+        val primaryAttempt = runCatching { wm.addView(container, lp) }
+        if (primaryAttempt.isSuccess) {
             isPillAttachedToWm = true
-        } else if (useAccessibilityOverlay && lp.type != WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY) {
-            lp.type = WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
-            if (runCatching { wm.addView(container, lp) }.isSuccess) {
+            CapsuleDiagnostics.recordOverlayAttached(primaryTypeName)
+            return true
+        }
+
+        val primaryError = primaryAttempt.exceptionOrNull()
+        // Cross-fallback between TYPE_ACCESSIBILITY_OVERLAY and TYPE_APPLICATION_OVERLAY if permitted
+        val altType = if (overlayWindowType == WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY) {
+            if (android.provider.Settings.canDrawOverlays(context)) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                } else {
+                    @Suppress("DEPRECATION")
+                    WindowManager.LayoutParams.TYPE_PHONE
+                }
+            } else null
+        } else if (useAccessibilityOverlay) {
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+        } else null
+
+        if (altType != null) {
+            val altTypeName = CapsuleDiagnostics.describeWindowType(altType)
+            lp.type = altType
+            val altAttempt = runCatching { wm.addView(container, lp) }
+            if (altAttempt.isSuccess) {
                 isPillAttachedToWm = true
+                CapsuleDiagnostics.recordOverlayAttached(altTypeName)
+                return true
+            }
+            CapsuleDiagnostics.recordOverlayFailure(altTypeName, altAttempt.exceptionOrNull() ?: primaryError)
+            return false
+        }
+
+        CapsuleDiagnostics.recordOverlayFailure(primaryTypeName, primaryError)
+        return false
+    }
+
+    private fun detachPillFromWindowManager() {
+        val container = rootView
+        if (container != null && (isPillAttachedToWm || container.parent != null)) {
+            val removed = runCatching { windowManager?.removeViewImmediate(container) }.isSuccess ||
+                runCatching { windowManager?.removeView(container) }.isSuccess
+            if (!removed && container.parent != null) {
+                // Force fresh view on next attach so addView never throws "already added"
+                rootView = null
             }
         }
+        isPillAttachedToWm = false
+        CapsuleDiagnostics.recordOverlayDetached()
     }
 
     private fun buildShieldViews() {
@@ -1017,7 +1148,7 @@ class CapsuleOverlayController(
         }.getOrDefault(pkg)
     }
 
-    private fun clampPillIntoScreenBounds() {
+    private fun clampPillIntoScreenBounds(updateWm: Boolean = true) {
         val container = rootView ?: return
         val lp = layoutParams ?: return
         val (curW, curH) = screenSizePx()
@@ -1025,7 +1156,7 @@ class CapsuleOverlayController(
         val estH = container.height.takeIf { it > 0 } ?: dp(36)
         lp.x = lp.x.coerceIn(dp(6), (curW - estW - dp(6)).coerceAtLeast(dp(6)))
         lp.y = lp.y.coerceIn(dp(28), (curH - estH - dp(44)).coerceAtLeast(dp(28)))
-        if (isPillAttachedToWm) {
+        if (updateWm && isPillAttachedToWm) {
             runCatching { windowManager?.updateViewLayout(container, lp) }
         }
     }
@@ -1080,8 +1211,7 @@ class CapsuleOverlayController(
         }
 
         val lp = layoutParams ?: return
-        val desiredFlags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+        val desiredFlags = pillWindowFlags()
         val flagsChanged = lp.flags != desiredFlags
         if (flagsChanged) lp.flags = desiredFlags
         if (cornerChanged) {
@@ -1112,19 +1242,25 @@ class CapsuleOverlayController(
         }
     }
 
-    private fun shouldAutoHideOverlay(): Boolean {
-        if (!currentPrefs.capsuleAutoHide) return false
-        if (context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) return true
+    private fun shouldAutoHideOverlay(): Boolean = autoHideReason() != null
+
+    private fun autoHideReason(): String? {
+        if (!currentPrefs.capsuleAutoHide) return null
+        val dm = context.getSystemService(DisplayManager::class.java)
+        val displayRotation = dm?.getDisplay(Display.DEFAULT_DISPLAY)?.rotation ?: Surface.ROTATION_0
+        val isRotatedLandscape = displayRotation == Surface.ROTATION_90 || displayRotation == Surface.ROTATION_270
+        if (isRotatedLandscape || context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
+            return "Auto Hide (landscape)"
+        }
         // When Accessibility is active, never read stale UsageStatsProvider capture/fullscreen flags
         if (!useAccessibilityOverlay) {
             val repo = (context.applicationContext as? RewindApplication)?.container?.repository
-            if (repo?.isForegroundCaptureOrShadeActive() == true) return true
-            if (repo?.isForegroundFullscreenPlayer() == true) return true
+            if (repo?.isForegroundCaptureOrShadeActive() == true) return "Auto Hide (screenshot/shade)"
+            if (repo?.isForegroundFullscreenPlayer() == true) return "Auto Hide (fullscreen video)"
         }
         val am = context.getSystemService(AudioManager::class.java)
-        if (am?.isMusicActive == true && context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) return true
-        val dm = context.getSystemService(DisplayManager::class.java)
-        return dm?.displays?.any { d ->
+        if (am?.isMusicActive == true && isRotatedLandscape) return "Auto Hide (landscape media)"
+        val hasMirrorDisplay = dm?.displays?.any { d ->
             if (d.displayId == Display.DEFAULT_DISPLAY || d.state == Display.STATE_OFF) return@any false
             if ((d.flags and Display.FLAG_PRESENTATION) != 0) return@any false
             val lowerName = d.name?.lowercase().orEmpty()
@@ -1143,42 +1279,50 @@ class CapsuleOverlayController(
                     lowerName.contains("mirror")
                 )
         } == true
+        return if (hasMirrorDisplay) "Auto Hide (screen share/recording)" else null
     }
 
-    private fun showPillAnimated() {
-        val container = rootView ?: return
-        attachPillToWindowManager()
-        if (isPillVisible && container.visibility == View.VISIBLE && container.alpha >= 0.99f) return
-        isPillVisible = true
-        val targetScale = currentPrefs.capsuleScale.coerceIn(0.85f, 1.2f)
-        container.animate().cancel()
-        if (container.visibility != View.VISIBLE) {
-            container.alpha = 0f
-            container.scaleX = targetScale * 0.88f
-            container.scaleY = targetScale * 0.88f
-            container.visibility = View.VISIBLE
+    private fun showPillAnimated(): Boolean {
+        if (rootView == null) {
+            createOverlay()
         }
-        container.animate()
+        val container = rootView ?: return false
+        val targetScale = currentPrefs.capsuleScale.coerceIn(0.85f, 1.2f)
+        if (isPillAttachedToWm && container.parent != null && isPillVisible && container.visibility == View.VISIBLE && container.alpha >= 0.99f) {
+            return true
+        }
+
+        container.animate().cancel()
+        container.visibility = View.VISIBLE
+        container.alpha = 1f
+        if (!isPillAttachedToWm || container.parent == null) {
+            container.scaleX = targetScale * 0.92f
+            container.scaleY = targetScale * 0.92f
+            if (!attachPillToWindowManager()) {
+                isPillVisible = false
+                return false
+            }
+        }
+        val attachedContainer = rootView ?: return false
+        isPillVisible = true
+        attachedContainer.animate()
             .alpha(1f)
             .scaleX(targetScale)
             .scaleY(targetScale)
-            .setDuration(170L)
+            .setDuration(140L)
             .setInterpolator(DecelerateInterpolator(1.5f))
             .start()
-        layoutParams?.let { lp ->
-            if (isPillAttachedToWm) {
-                runCatching { windowManager?.updateViewLayout(container, lp) }
-            }
-        }
+        return true
     }
 
     private fun hidePillImmediately() {
-        val container = rootView ?: return
         isPillVisible = false
+        val container = rootView ?: return
         container.animate().cancel()
-        container.alpha = 0f
-        if (container.visibility != View.GONE) {
-            container.visibility = View.GONE
+        detachPillFromWindowManager()
+        rootView?.let {
+            it.alpha = 0f
+            it.visibility = View.GONE
         }
     }
 

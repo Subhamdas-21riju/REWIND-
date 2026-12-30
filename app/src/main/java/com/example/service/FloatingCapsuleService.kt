@@ -97,8 +97,10 @@ class FloatingCapsuleService : Service() {
             }
             ctrl.attach()
             controller = ctrl
+            CapsuleDiagnostics.setEngine(CapsuleDiagnosticSnapshot.ENGINE_FALLBACK)
             startWatcher()
         } else {
+            CapsuleDiagnostics.setEngine(CapsuleDiagnosticSnapshot.ENGINE_FALLBACK)
             serviceScope.launch { evaluateForegroundAsync() }
         }
         return START_STICKY
@@ -182,6 +184,7 @@ class FloatingCapsuleService : Service() {
 
     private suspend fun evaluateForegroundAsync() {
         val ctrl = controller ?: return
+        if (!ctrl.hasLoadedState) return
         val repo = (application as? RewindApplication)?.container?.repository ?: return
         if (!ctrl.shouldKeepWatcherActive() || !ctrl.checkDeviceUnlockedAndAwake()) {
             ctrl.clearActiveSession(hideImmediately = true)
@@ -189,7 +192,8 @@ class FloatingCapsuleService : Service() {
             return
         }
         val fg = withContext(Dispatchers.IO) {
-            repo.getForegroundPackage(ctrl.currentPrefs.demoModeEnabled)
+            // Always query real device foreground package for the overlay pill
+            repo.getForegroundPackage(demoMode = false)
         }
         ctrl.evaluateObservedPackage(fg, forceCaptureHidden = false, allowTransientGrace = true)
         if (!ctrl.hasActiveApp()) {
@@ -201,6 +205,9 @@ class FloatingCapsuleService : Service() {
         tickJob?.cancel()
         controller?.detach()
         controller = null
+        if (!RewindAccessibilityService.isConnected) {
+            CapsuleDiagnostics.setEngine(CapsuleDiagnosticSnapshot.ENGINE_NONE)
+        }
         demoteNotification()
         serviceScope.cancel()
         super.onDestroy()

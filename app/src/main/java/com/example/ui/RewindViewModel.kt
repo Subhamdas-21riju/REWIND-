@@ -36,6 +36,8 @@ import com.example.domain.UsageAggregate
 import com.example.domain.UsageAggregator
 import com.example.domain.WrappedGenerator
 import com.example.domain.WrappedSlide
+import com.example.service.CapsuleDiagnosticSnapshot
+import com.example.service.CapsuleDiagnostics
 import com.example.service.CapsuleOverlayController
 import com.example.service.FloatingCapsuleService
 import com.example.service.RewindAccessibilityService
@@ -136,6 +138,8 @@ class RewindViewModel(
 
     private val _toastEvent = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val toastEvent: SharedFlow<String> = _toastEvent.asSharedFlow()
+
+    val capsuleDiagnostics: StateFlow<CapsuleDiagnosticSnapshot> = CapsuleDiagnostics.state
 
     private val metaExtras = combine(
         wrappedHubOpen,
@@ -547,6 +551,9 @@ class RewindViewModel(
                         overlayGranted = PermissionHelper.hasOverlayPermission(ctx),
                         hasPinnedApps = true
                     )
+                    _toastEvent.emit("Pinned to Pop Timer Pill")
+                } else {
+                    _toastEvent.emit("Pinned! Enable Overlay or Accessibility in Settings")
                 }
             } else {
                 val remainingPinned = uiState.value.apps.any { it.isPinnedToCapsule && it.packageName != packageName }
@@ -555,8 +562,8 @@ class RewindViewModel(
                     overlayGranted = uiState.value.permissions.overlayGranted,
                     hasPinnedApps = remainingPinned
                 )
+                _toastEvent.emit("Removed from Pop Timer Pill")
             }
-            _toastEvent.emit(if (pinned) "Pinned to Floating Capsule" else "Removed from Floating Capsule")
         }
     }
 
@@ -603,7 +610,9 @@ class RewindViewModel(
     ) {
         val ctx = getApplication<Application>()
         val needsWatcher = (capsuleEnabled && hasPinnedApps) || hasEnabledTimeHolders
-        if (!needsWatcher || RewindAccessibilityService.isConnected || PermissionHelper.hasAccessibilityServiceEnabled(ctx)) {
+        // Only skip fallback service when RewindAccessibilityService is ACTUALLY connected.
+        // After sideloaded APK updates or OEM kills, Settings can still report enabled while disconnected.
+        if (!needsWatcher || RewindAccessibilityService.isConnected) {
             FloatingCapsuleService.stop(ctx)
             if (!needsWatcher) {
                 CapsuleOverlayController.cancelNotification(ctx)
@@ -643,10 +652,12 @@ class RewindViewModel(
 
     fun setCapsuleEnabled(enabled: Boolean) {
         val ctx = getApplication<Application>()
-        val hasTrigger = PermissionHelper.hasOverlayPermission(ctx) || PermissionHelper.hasAccessibilityServiceEnabled(ctx)
+        val hasTrigger = PermissionHelper.hasOverlayPermission(ctx) ||
+            RewindAccessibilityService.isConnected ||
+            PermissionHelper.hasAccessibilityServiceEnabled(ctx)
         if (enabled && !hasTrigger) {
             PermissionHelper.launchSafely(ctx, PermissionHelper.overlaySettingsIntent(ctx))
-            viewModelScope.launch { _toastEvent.emit("Grant Display Over Other Apps to launch the capsule") }
+            viewModelScope.launch { _toastEvent.emit("Grant Display Over Other Apps or Accessibility to launch the pill") }
             return
         }
         viewModelScope.launch {
@@ -788,6 +799,14 @@ class RewindViewModel(
             selectedAppPkg.value = null
             repository.clearAllDemoData()
             _toastEvent.emit("All usage & demo data cleared")
+        }
+    }
+
+    fun testPopTimerPill() {
+        val ctx = getApplication<Application>()
+        val result = CapsuleDiagnostics.showTestPill(ctx, durationSeconds = 5)
+        viewModelScope.launch {
+            _toastEvent.emit(result.message)
         }
     }
 

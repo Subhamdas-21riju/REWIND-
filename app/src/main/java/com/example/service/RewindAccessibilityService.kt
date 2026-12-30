@@ -14,6 +14,7 @@ import android.os.Build
 import android.os.PowerManager
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityWindowInfo
 import android.view.inputmethod.InputMethodManager
 import com.example.RewindApplication
 import com.example.domain.UsageSessionSplitter
@@ -46,10 +47,12 @@ class RewindAccessibilityService : AccessibilityService() {
     private var controller: CapsuleOverlayController? = null
     private var activeTickJob: Job? = null
     private var overlayEvalJob: Job? = null
+    private var windowsCheckJob: Job? = null
 
     private var activePackage: String? = null
     private var activeAppName: String? = null
     private var activeSessionStartMs: Long = 0L
+    private var hasReceivedFirstWindowEvent = false
 
     private val labelCache = ConcurrentHashMap<String, String>()
     @Volatile
@@ -93,7 +96,9 @@ class RewindAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        instanceRef = java.lang.ref.WeakReference(this)
         isConnected = true
+        CapsuleDiagnostics.setEngine(CapsuleDiagnosticSnapshot.ENGINE_ACCESSIBILITY)
         FloatingCapsuleService.stop(this)
         refreshPackageCaches()
         registerScreenStateReceiver()
@@ -144,19 +149,16 @@ class RewindAccessibilityService : AccessibilityService() {
         ctrl.onStateUpdatedCallback = {
             val targetPkg = activePackage
             if (!targetPkg.isNullOrBlank() && isDeviceAwakeAndUnlocked()) {
-                launchOverlayEval(targetPkg)
-            } else if (targetPkg == null && isDeviceAwakeAndUnlocked()) {
+                evaluatePackageOverlay(targetPkg)
+            } else if (targetPkg == null && !hasReceivedFirstWindowEvent && isDeviceAwakeAndUnlocked()) {
                 probeForegroundFallbackAndSync()
-            } else {
-                launchClearOverlay()
+            } else if (targetPkg == null) {
+                ctrl.evaluateObservedPackage(null, forceCaptureHidden = false, allowTransientGrace = false)
             }
         }
         ctrl.attach()
         controller = ctrl
         CapsuleOverlayController.cancelNotification(this)
-        if (isDeviceAwakeAndUnlocked()) {
-            probeForegroundFallbackAndSync()
-        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -176,7 +178,15 @@ class RewindAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (event == null || event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        if (event == null) return
+        when (event.eventType) {
+            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> handleWindowStateChanged(event)
+            AccessibilityEvent.TYPE_WINDOWS_CHANGED -> scheduleTopWindowCheck(delayMs = 90L)
+            else -> return
+        }
+    }
+
+    private fun handleWindowStateChanged(event: AccessibilityEvent) {
         val pkg = event.packageName?.toString()?.takeIf { it.isNotBlank() } ?: return
         val cls = event.className?.toString()
         val now = System.currentTimeMillis()
@@ -185,11 +195,7 @@ class RewindAccessibilityService : AccessibilityService() {
         // 1. Screenshot / Screen-recording capture UI -> hide pill briefly without ending app session
         if (isCapturePackage(pkg, cls)) {
             if (ctrl?.hasActiveApp() == true && activePackage != null) {
-                val trackedPkg = activePackage
-                overlayEvalJob?.cancel()
-                overlayEvalJob = serviceScope.launch {
-                    ctrl.evaluateObservedPackage(trackedPkg, forceCaptureHidden = true, allowTransientGrace = false)
-                }
+                ctrl.evaluateObservedPackage(activePackage, forceCaptureHidden = true, allowTransientGrace = false)
             }
             return
         }
@@ -199,9 +205,12 @@ class RewindAccessibilityService : AccessibilityService() {
             return
         }
 
+        hasReceivedFirstWindowEvent = true
+        overlayEvalJob?.cancel()
+        windowsCheckJob?.cancel()
+
         // 3. If screen is off or locked, stop any running session cleanly
         if (!isDeviceAwakeAndUnlocked()) {
-            overlayEvalJob?.cancel()
             closeActiveSession(now)
             stopTickJob()
             ctrl?.clearActiveSession(hideImmediately = true)
@@ -209,47 +218,98 @@ class RewindAccessibilityService : AccessibilityService() {
             return
         }
 
-        // 4. Returning to Home/Launcher closes the foreground app session and clears pill + notification immediately
+        // 4. Returning to Home/Launcher closes the foreground app session and clears pill + notification immediately.
+        // Also schedule a 220ms top-window check to self-heal if Samsung One UI emitted a late launcher close animation
+        // right after launching an enabled app.
         if (pkg in cachedLauncherPackages) {
             closeActiveSession(now)
             stopTickJob()
-            launchClearOverlay()
+            ctrl?.evaluateObservedPackage(null, forceCaptureHidden = false, allowTransientGrace = false)
+            scheduleTopWindowCheck(delayMs = 220L)
             return
         }
 
         // 5. Real foreground app change
+        applyObservedForegroundApp(pkg, now)
+    }
+
+    private fun applyObservedForegroundApp(pkg: String, now: Long) {
         if (pkg != activePackage) {
             closeActiveSession(now)
             startNewSession(pkg, now)
         } else if (activeSessionStartMs == 0L) {
             startNewSession(pkg, now)
         }
+        evaluatePackageOverlay(pkg)
+    }
 
-        launchOverlayEval(pkg)
+    private fun scheduleTopWindowCheck(delayMs: Long) {
+        windowsCheckJob?.cancel()
+        windowsCheckJob = serviceScope.launch {
+            delay(delayMs)
+            if (!isDeviceAwakeAndUnlocked()) return@launch
+            val topPkg = findTopApplicationPackage() ?: return@launch
+            if (UsageSessionSplitter.isTransientOverlayOrKeyboard(topPkg, null, cachedImePackages)) return@launch
+            val ctrl = controller ?: return@launch
+            hasReceivedFirstWindowEvent = true
+            if (topPkg in cachedLauncherPackages) {
+                if (activePackage != null || ctrl.hasActiveApp()) {
+                    closeActiveSession(System.currentTimeMillis())
+                    stopTickJob()
+                    ctrl.evaluateObservedPackage(null, forceCaptureHidden = false, allowTransientGrace = false)
+                }
+            } else {
+                // Self-heal if TYPE_WINDOW_STATE_CHANGED was dropped or overtaken by a Recents/launcher transition
+                applyObservedForegroundApp(topPkg, System.currentTimeMillis())
+            }
+        }
+    }
+
+    private fun findTopApplicationPackage(): String? {
+        val windowList = runCatching { windows }.getOrNull().orEmpty()
+        if (windowList.isEmpty()) return null
+        val appWindows = windowList
+            .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+            .sortedWith(
+                compareByDescending<AccessibilityWindowInfo> { it.isActive }
+                    .thenByDescending { it.isFocused }
+                    .thenByDescending { it.layer }
+            )
+        for (win in appWindows) {
+            val root = runCatching { win.root }.getOrNull() ?: continue
+            val pkg = root.packageName?.toString()?.takeIf { it.isNotBlank() }
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                @Suppress("DEPRECATION")
+                runCatching { root.recycle() }
+            }
+            if (pkg != null && !UsageSessionSplitter.isTransientOverlayOrKeyboard(pkg, null, cachedImePackages)) {
+                return pkg
+            }
+        }
+        return null
     }
 
     private fun launchOverlayEval(pkg: String) {
-        overlayEvalJob?.cancel()
-        overlayEvalJob = serviceScope.launch {
+        if (isDeviceAwakeAndUnlocked()) {
             evaluatePackageOverlay(pkg)
         }
     }
 
-    private fun launchClearOverlay() {
-        overlayEvalJob?.cancel()
-        overlayEvalJob = serviceScope.launch {
-            controller?.evaluateObservedPackage(null, forceCaptureHidden = false, allowTransientGrace = false)
-        }
-    }
-
     private fun probeForegroundFallbackAndSync() {
+        val ctrl = controller ?: return
+        if (!ctrl.hasLoadedState) return
+        val topNow = findTopApplicationPackage()
+        if (!topNow.isNullOrBlank() && topNow !in cachedLauncherPackages && isDeviceAwakeAndUnlocked()) {
+            applyObservedForegroundApp(topNow, System.currentTimeMillis())
+            return
+        }
         val container = (application as? RewindApplication)?.container ?: return
         val repo = container.repository
         overlayEvalJob?.cancel()
         overlayEvalJob = serviceScope.launch {
             val fg = withContext(Dispatchers.IO) {
-                val ctrl = controller
-                repo.getForegroundPackage(ctrl?.currentPrefs?.demoModeEnabled == true)
+                // Always probe the real device foreground package even if Demo Mode is toggled on
+                repo.getForegroundPackage(demoMode = false)
             }
             // Only seed if Accessibility hasn't already received a direct foreground event while probing
             if (activePackage == null && !fg.isNullOrBlank() && fg !in cachedLauncherPackages && isDeviceAwakeAndUnlocked()) {
@@ -259,6 +319,14 @@ class RewindAccessibilityService : AccessibilityService() {
                 controller?.evaluateObservedPackage(null, forceCaptureHidden = false, allowTransientGrace = false)
             }
         }
+    }
+
+    fun showTestPill(durationSeconds: Int = 5): TestPillResult {
+        return CapsuleDiagnostics.showStandaloneOverlayTestPill(
+            context = this,
+            windowType = WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            durationSeconds = durationSeconds
+        )
     }
 
     private fun startNewSession(pkg: String, startMs: Long) {
@@ -318,7 +386,7 @@ class RewindAccessibilityService : AccessibilityService() {
         }
     }
 
-    private suspend fun evaluatePackageOverlay(pkg: String) {
+    private fun evaluatePackageOverlay(pkg: String) {
         val ctrl = controller ?: return
         ctrl.evaluateObservedPackage(pkg, forceCaptureHidden = false, allowTransientGrace = false)
         if (ctrl.hasActiveApp() || (ctrl.hasEnabledTimeHolders() && isDeviceAwakeAndUnlocked() && pkg != packageName)) {
@@ -444,7 +512,11 @@ class RewindAccessibilityService : AccessibilityService() {
 
     override fun onUnbind(intent: Intent?): Boolean {
         isConnected = false
+        instanceRef = null
+        hasReceivedFirstWindowEvent = false
+        CapsuleDiagnostics.setEngine(CapsuleDiagnosticSnapshot.ENGINE_NONE)
         overlayEvalJob?.cancel()
+        windowsCheckJob?.cancel()
         closeActiveSession(System.currentTimeMillis())
         (application as? RewindApplication)?.container?.liveSessionTracker
             ?.setAccessibilityTracking(false)
@@ -458,7 +530,11 @@ class RewindAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         isConnected = false
+        instanceRef = null
+        hasReceivedFirstWindowEvent = false
+        CapsuleDiagnostics.setEngine(CapsuleDiagnosticSnapshot.ENGINE_NONE)
         overlayEvalJob?.cancel()
+        windowsCheckJob?.cancel()
         closeActiveSession(System.currentTimeMillis())
         (application as? RewindApplication)?.container?.liveSessionTracker
             ?.setAccessibilityTracking(false)
@@ -475,6 +551,12 @@ class RewindAccessibilityService : AccessibilityService() {
         @Volatile
         var isConnected: Boolean = false
             private set
+
+        @Volatile
+        private var instanceRef: java.lang.ref.WeakReference<RewindAccessibilityService>? = null
+
+        fun activeInstance(): RewindAccessibilityService? =
+            if (isConnected) instanceRef?.get() else null
 
         private const val ACTION_DISMISS_SESSION = "com.example.action.REWIND_DISMISS_CAPSULE"
     }
